@@ -1,0 +1,1 @@
+earthblock = box(1,1,1) | align_z0(0) | flat()

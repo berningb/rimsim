@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "@fontsource-variable/nunito-sans": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "lucide": "^1.93.0",
+    "playwright": "^1.66.0",
+    "three": "^0.187.0"
+  },
+  "type": "module",
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
+}

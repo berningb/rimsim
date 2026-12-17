@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Hearth · Town designer</title>
+  <style>
+    @font-face {
+      font-family: Nun;
+      src: url(data:font/woff2;base64,FONTDATA);
+    }
+    * {
+      box-sizing: border-box;
+      touch-action: none;
+    }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #c6dba8;
+      color: #273e37;
+      font:
+        700 14px Nun,
+        Arial;
+      user-select: none;
+      --green: #236453;
+      --paper: #fffef8;
+      --edge: 20px;
+    }
+    canvas {
+      display: block;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      border: 0;
+      background: none;
+      outline-offset: 3px;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button {
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 38px;
+      border-radius: 10px;
+      font-weight: 800;
+    }
+    button:hover {
+      background: #e7ede3;
+    }
+    button.active,
+    .primary {
+      background: var(--green);
+      color: white;
+    }
+    .primary:hover {
+      background: #174d40;
+    }
+    button:disabled {
+      opacity: 0.35;
+      pointer-events: none;
+    }
+    svg {
+      width: 19px;
+      height: 19px;
+      stroke-width: 2;
+      flex: none;
+    }
+    .panel {
+      position: fixed;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      background: var(--paper);
+      padding: 6px;
+      border-radius: 16px;
+      box-shadow:
+        0 3px 10px #273e3720,
+        0 1px 2px #273e3720;
+      border: 1px solid #354c391c;
+    }
+    #brand,
+    #tools,
+    #actions {
+      top: var(--edge);
+      height: 54px;
+    }
+    #brand {
+      left: var(--edge);
+      width: 264px;
+      padding: 6px 11px;
+      gap: 10px;
+    }
+    #brand b {
+      font-size: 22px;
+      letter-spacing: -1px;
+      font-weight: 950;
+    }
+    #brand input {
+      width: 112px;
+      min-width: 0;
+      font-weight: 750;
+    }
+    #brand > svg {
+      width: 30px;
+      height: 30px;
+    }
+    #brand {
+      gap: 6px;
+    }
+    #brand input {
+      padding: 0;
+      font-size: 13px;
+    }
+    #brand button svg {
+      width: 16px;
+    }
+    i {
+      width: 1px;
+      height: 23px;
+      background: #dee2da;
+      margin: 0 4px;
+      display: inline-block;
+    }
+    #tools,
+    #hint,
+    #selectionDock {
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    #actions,
+    #zoom,
+    #layers {
+      right: var(--edge);
+    }
+    #library {
+      left: var(--edge);
+      top: 90px;
+      width: 264px;
+      max-height: calc(100dvh - 110px);
+      padding: 16px;
+      display: block;
+      overflow: auto;
+      scrollbar-width: thin;
+      scroll-padding-bottom: 58px;
+      touch-action: pan-y;
+    }
+    h2 {
+      margin: 0;
+      font-size: 19px;
+      letter-spacing: -0.6px;
+      font-weight: 900;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header button {
+      height: 26px;
+      padding: 3px;
+    }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px;
+      margin: 14px 0;
+      background: #eeefe8;
+      padding: 4px;
+      border-radius: 11px;
+    }
+    nav button {
+      font-size: 11px;
+      flex: 1 1 28%;
+      height: 31px;
+      padding: 0 2px;
+      color: #63726a;
+    }
+    nav button.on {
+      background: white;
+      box-shadow: 0 1px 4px #19341220;
+      color: var(--green);
+    }
+    #weatherPanel {
+      z-index: 12; right: var(--edge); top:calc(var(--edge) + 64px);
+      width:min(308px,calc(100vw - 16px));max-height:calc(100dvh - 90px);
+      display:block;overflow-y:auto;padding:15px;touch-action:pan-y;
+    }
+    #weatherPanel .presets { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 16px; }
+    #weatherPanel .presets button { flex-direction:column;height:62px;background:#f2f2e9;gap:4px;font-size:12px;padding:3px;border:1px solid #e4e4d9; }
+    #weatherPanel .presets button:hover {border-color:var(--green)}
+    #weatherPanel .presets button[aria-pressed=true] {background:var(--green);color:white;border-color:var(--green)}
+    #weatherPanel input {accent-color:var(--green);cursor:pointer;}
+    .weatherRanges label {display:grid;grid-template-columns:86px minmax(0,1fr) 46px;align-items:center;gap:9px;font-size:13px;height:34px}
+    #precipitation {font-size:13px;background:#e7efe5;border-radius:9px;padding:7px 10px;margin-top:6px;text-align:center;color:var(--green)}
+    .weatherRanges input {width:100%;margin:0}
+    .weatherRanges output {text-align:right;color:var(--green);font-variant-numeric:tabular-nums}
+    .weatherOptions {display:flex;justify-content:space-between;padding-top:12px;margin-top:10px;border-top:1px solid #e3e6dc}
+    .weatherOptions label {display:flex;align-items:center;gap:4px;font-size:13px;cursor:pointer}
+    @media(max-width:1150px){#actions span{display:none}}
+    #creatureList {grid-column:1/-1;font-size:13px;margin-top:8px}
+ #creatureList p {color:#63726a;line-height:1.5}
+ #creatureList div{display:flex;gap:4px;margin-top:6px}
+ #tiles #creatureList button{display:flex;flex-direction:row;height:34px;min-height:0;gap:8px;padding:0 10px}
+ #tiles #creatureList button:first-child{flex:1;justify-content:flex-start}
+ #creatureList svg {width:16px;height:16px}
+ #paperOpen { flex: 1 1 28%; color: var(--green); background: #e1ece1; }
+    #paperOpen:hover { background: #d1e6d4; }
+    #paperOpen svg { width: 16px; height: 16px; }
+    #library.paperMode :is(nav,#tiles,footer) {display:none}
+    #library.paperMode header { position:sticky; top:-16px; z-index:2; background:var(--paper); padding:12px 0 7px; margin-top:-12px; gap:6px; }
+    #library.paperMode h2 { flex:1 }
+    #paperTabs {display:flex;gap:2px;padding:4px;background:#eeefe8;border-radius:11px;margin:6px 0 10px}
+    #paperTabs button {flex:1;min-width:0;height:31px;font-size:12px;padding:0;color:#63726a}
+    #paperTabs [aria-pressed=true] {background:white;box-shadow:0 1px 4px #19341220;color:var(--green)}
+    .resetSurface {margin-top:12px;width:100%;color:var(--green);background:#eef1e8;font-size:12px}
+    #paperStatus { color:var(--green); background:#eaf1e7; font-size:12px; line-height:1.35; padding:8px 10px; border-radius:9px; margin:4px 0 10px; }
+    .paperGroup { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin-top:12px; }
+    .paperGroup h3 { margin:0; grid-column:1/-1; font-weight:900; font-size:14px; }
+    .paperGroup button { position:relative; display:flex; flex-direction:column; gap:4px; height:auto; padding:3px 3px 5px; background:#f4f3ea; border:1px solid #dedfd1; border-radius:9px; font-size:11px; letter-spacing:-.25px; line-height:14px; touch-action:pan-y; }
+    .paperGroup canvas { width:100%; height:auto; aspect-ratio:1; border-radius:6px; pointer-events:none; }
+    .paperGroup button:hover { border-color:var(--green); background:#e8efe5; }
+    .paperGroup button[aria-pressed=true] { background:var(--green); color:white; border-color:var(--green); }
+    .paperGroup button[aria-pressed=true]::after { content:"✓"; position:absolute; top:6px; right:6px; background:var(--green); color:white; border:1px solid white; width:16px; line-height:16px; border-radius:50%; }
+    @media(max-width:880px){.paperGroup button {font-size:9px;padding-inline:1px;} #library.paperMode header { top:-9px; }}
+    #tiles {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    #tiles button {
+      background: linear-gradient(#f6f5eb, #eeeee3);
+      border: 1px solid #dedfd1;
+      flex-direction: column;
+      height: clamp(102px, 15.3vh, 145px);
+      gap: 1px;
+      padding: 5px 0 8px;
+      cursor: grab;
+      font-size: 13px;
+      border-radius: 12px;
+    }
+    #tiles button:hover,
+    #tiles button.chosen {
+      border-color: #287460;
+      background: #e5f1e2;
+    }
+    #tiles img {
+      height: calc(100% - 20px);
+      max-width: 100%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+    .doorGhost {
+      position: fixed;
+      width: 62px;
+      height: 62px;
+      transform: translate(-50%, -62%);
+      pointer-events: none;
+      opacity: 0.8;
+    }
+    .doorNotes {
+      grid-column: 1 / -1;
+      font-size: 13px;
+      line-height: 1.45;
+      color: #52665a;
+    }
+    .doorNotes p {
+      line-height: inherit;
+      margin: 2px 0;
+    }
+    .doorNotes strong {
+      display: block;
+      border-top: 1px solid #dee2da;
+      margin-top: 13px;
+      padding-top: 12px;
+      color: var(--green);
+      font-weight: 900;
+    }
+    #tiles:has(.doorNotes) + footer {
+      display: none;
+    }
+    footer {
+      position: sticky;
+      bottom: -16px;
+      display: flex;
+      gap: 7px;
+      align-items: center;
+      justify-content: center;
+      margin: 4px 0 -16px;
+      padding: 11px 0 16px;
+      background: var(--paper);
+      color: #52665a;
+      font-size: 12px;
+      line-height: 1.4;
+      text-align: center;
+      text-wrap: balance;
+      overflow-wrap: anywhere;
+      touch-action: pan-y;
+    }
+    footer svg {
+      width: 16px;
+    }
+    #layers {
+      bottom: 82px;
+    }
+    #zoom,
+    #hint,
+    #selectionDock {
+      bottom: var(--edge);
+    }
+    #hint,
+    #selectionDock {
+      left: calc(50% + 43px);
+      white-space: nowrap;
+    }
+    #selectionDock {
+      position: fixed;
+      width: max-content;
+      max-width: calc(100vw - 550px);
+      display: grid;
+      justify-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+    #selectionDock .panel {
+      position: static;
+      pointer-events: auto;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: 100%;
+      min-width: 0;
+    }
+    #floorUI {
+      gap: 7px;
+      padding: 5px 7px;
+      font-size: 13px;
+      font-weight: 850;
+    }
+    #floorUI .floorGroup,
+    #floorUI label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    #floorUI .floorGroup > span {
+      padding-inline: 4px;
+    }
+    #floorUI select, #buildingFinish {
+      font-weight: 800;
+      height: 32px;
+      padding-inline: 7px 2px;
+      color: var(--green);
+      background-color: #e7efe5;
+      border-radius: 9px;
+    }
+    #floorUI select:hover, #buildingFinish:hover {
+      background-color: #d7e8d9;
+    }
+    #floorUI label[for="crownStyle"] {
+      padding-inline-start: 5px;
+    }
+    #floorNumbers,
+    #floorCover {
+      display: flex;
+      gap: 3px;
+    }
+    #floorUI button {
+      height: 32px;
+      min-width: 32px;
+      padding: 0 7px;
+      border-radius: 9px;
+    }
+    #floorNumbers button[aria-pressed="true"] {
+      color: white;
+      background: var(--green);
+    }
+    #floorCover {
+      background: #eeefe8;
+      border-radius: 11px;
+      padding: 3px;
+    }
+    #floorCover button {
+      height: 28px;
+      color: #596860;
+    }
+    #floorCover button[aria-pressed="true"] {
+      background: white;
+      color: var(--green);
+      box-shadow: 0 1px 4px #19341220;
+    }
+    #hint {
+      background: #233d36ed;
+      color: white;
+      padding: 13px 19px;
+      gap: 10px;
+      font-size: 13px;
+    }
+    #hint svg {
+      width: 16px;
+    }
+    #hint i {
+      opacity: 0.25;
+      height: 16px;
+    }
+    #layers select {
+      padding: 7px 2px;
+    }
+    #layers {
+      padding-left: 14px;
+    }
+    #propGlow {
+      background: #eef2e7;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 8px 4px;
+    }
+    #selection strong {
+      padding: 0 10px;
+    }
+    #msg {
+      position: fixed;
+      top: 90px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #203932;
+      color: white;
+      padding: 10px 18px;
+      border-radius: 12px;
+      pointer-events: none;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    #dots {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+    }
+    #dots button {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      pointer-events: auto;
+      border: 3px solid white;
+      background: var(--green);
+      border-radius: 50%;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      color: white;
+      box-shadow: 0 2px 5px #21392a66;
+      cursor: grab;
+    }
+    #dots .height {
+      background: #20574c;
+      color: white;
+      border: 2px solid white;
+      width: auto;
+      height: 33px;
+      border-radius: 17px;
+      padding: 0 11px 0 7px;
+      font-size: 13px;
+      gap: 4px;
+      cursor: ns-resize;
+      white-space: nowrap;
+      z-index: 1;
+    }
+    #dots .height:hover,
+    .lifting #dots .height {
+      background: #117864;
+    }
+    body.lifting,
+    body.lifting * {
+      cursor: ns-resize !important;
+    }
+    #dots .door {
+      background: #be6528;
+      width: 30px;
+      height: 30px;
+    }
+    #dots svg {
+      width: 15px;
+    }
+    dialog {
+      max-height: 90dvh;
+      overflow: auto;
+      touch-action: pan-y;
+      background: var(--paper);
+      border: 0;
+      border-radius: 20px;
+      padding: 25px;
+      color: inherit;
+      width: min(425px, 94vw);
+    }
+    dialog::backdrop {
+      background: #162e275e;
+    }
+    dialog,
+    dialog * {
+      touch-action: pan-y;
+    }
+    p {
+      line-height: 1.6;
+    }
+    dialog button {
+      margin: 3px;
+    }
+    dialog strong {
+      font-weight: 900;
+      color: var(--green);
+    }
+    @media (max-width: 1200px) {
+      #hint {
+        font-size: 12px;
+        padding-inline: 12px;
+        gap: 5px;
+      }
+      #hint i {
+        margin-inline: 2px;
+      }
+    }
+    @media (max-width: 1090px) {
+      #hint {
+        display: none;
+      }
+      #tools {
+        left: 54%;
+      }
+      #selectionDock {
+        left: calc(50% - 110px);
+        max-width: calc(100vw - 270px);
+      }
+      body:has(#selection:not([hidden])) #library {
+        max-height: calc(100dvh - 240px);
+      }
+    }
+    @media (max-width: 1080px) {
+      #tools button {
+        padding-inline: 7px;
+      }
+      #placeDoor span {
+        display: none;
+      }
+    }
+    @media (max-width: 880px) {
+      nav {
+        flex-wrap: wrap;
+      }
+      nav button {
+        flex-basis: 28%;
+      }
+      body {
+        --edge: 8px;
+      }
+      #brand {
+        width: auto;
+      }
+      #brand input,
+      #brand i,
+      #hint,
+      #actions span {
+        display: none;
+      }
+      #tools {
+        left: 48%;
+      }
+      #library {
+        top: 72px;
+        width: 218px;
+        padding: 9px;
+        max-height: calc(100dvh - 145px);
+      }
+      footer {
+        bottom: -9px;
+        margin-bottom: -9px;
+        padding-block: 8px 9px;
+      }
+      #tiles {
+        gap: 5px;
+      }
+      #selectionDock {
+        bottom: 70px;
+        left: 50%;
+        max-width: calc(100vw - 16px);
+      }
+      button {
+        padding: 0 7px;
+      }
+      #layers {
+        bottom: 8px;
+        right: 220px;
+      }
+      body:has(#selection:not([hidden])) #library {
+        max-height: calc(100dvh - 264px);
+      }
+    }
+    @media (max-width: 680px) {
+      #tools {
+        top: auto;
+        bottom: 8px;
+        left: 8px;
+        max-width: calc(100vw - 16px);
+        overflow-x: auto;
+        transform: none;
+      }
+      #tools button {
+        padding-inline: clamp(3px, calc(6vw - 15px), 9px);
+      }
+      #library {
+        width: 202px;
+        max-height: calc(100dvh - 205px);
+      }
+      nav button {
+        font-size: 11px;
+        padding-inline: 2px;
+      }
+      #zoom {
+        bottom: 70px;
+      }
+      #layers {
+        bottom: 70px;
+        left: 8px;
+        right: auto;
+      }
+      #selectionDock {
+        bottom: 130px;
+      }
+      body:has(#selection:not([hidden])) #library {
+        max-height: max(50px, calc(100dvh - 385px));
+      }
+      #floorUI {
+        gap: 4px;
+      }
+      #floorUI button {
+        min-width: 28px;
+        padding: 0 5px;
+      }
+      #floorNumbers {
+        gap: 1px;
+      }
+      #tiles button {
+        height: 94px;
+      }
+      #selection strong {
+        font-size: 11px;
+      }
+      #selection button {
+        padding: 0 5px;
+      }
+    }
+    @media (max-width: 410px) {
+      #floorUI .floorGroup > span {
+        display: none;
+      }
+      #zoom button {
+        padding: 0 4px;
+      }
+    }
+    @media (max-width: 350px) {
+      #floorUI label[for="crownStyle"] span {
+        display: none;
+      }
+      #layers {
+        bottom: 129px;
+        left: auto;
+        right: 8px;
+      }
+      #selectionDock {
+        bottom: 185px;
+      }
+      #library {
+        max-height: calc(100dvh - 265px);
+      }
+      body:has(#selection:not([hidden])) #library {
+        max-height: max(50px, calc(100dvh - 440px));
+      }
+    }
+    @media (max-height: 550px) {
+      footer {
+        position: static;
+      }
+    }
+  #brand{width:auto;padding:5px 8px}
+#maps{width:min(748px,95vw);padding:20px 24px}
+#maps header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+#maps button{margin:0;height:34px;font-size:13px}
+#maps #closeMaps{font-size:23px}
+#maps .atlas{display:grid;grid-template-columns:195px 1fr;gap:20px}
+#maps aside{border-right:1px solid #e1e6db;padding-right:18px}
+#maps label,#maps h3,#census,#mapStatus{font-size:13px;color:#597064}
+#maps input{min-width:0;width:100%;border:1px solid #d6ddcd;background:white;padding:8px;border-radius:8px;color:#223e32}
+#townName{margin:6px 0}
+#maps article{min-width:0}
+#maps article header{min-height:34px}
+#maps article h2{overflow-wrap:anywhere;font-size:18px}
+#mapPreview{width:100%;aspect-ratio:4/3;border-radius:13px;image-rendering:pixelated}
+#maps .mapActions,#biomes,#mapControls{display:flex;gap:4px}
+#biomes{border-radius:10px;background:#edf0e6;margin-bottom:10px;padding:3px;flex-wrap:wrap}
+#maps .mapActions button,#biomes button{flex:1;padding-inline:6px}
+#maps .mapActions button,#roll,#newTown{background:#e2ecdf;color:var(--green)}
+#slots{max-height:305px;overflow:auto}
+#maps #slots button{width:100%;display:block;white-space:nowrap;text-align:left;text-overflow:ellipsis;overflow:hidden}
+#mapControls{justify-content:flex-end}
+#maps #play{padding-inline:24px}
+#census{margin:10px 0}
+#mapStatus{margin-top:16px;border-top:1px solid #dee3d8;padding-top:12px}
+#maps [hidden]{display:none}
+@media(max-width:660px){#maps .atlas{display:flex;flex-direction:column-reverse}#maps aside{padding-right:0;border:none}#maps{padding:14px}#brand button span{display:none}}
+#maps.tunable{width:min(970px,96vw)}
+.terrainLayout{display:grid;grid-template-columns:minmax(0,1fr);align-items:center}
+.tunable .terrainLayout{grid-template-columns:minmax(0,1fr) 200px;gap:16px}
+#tuning{background:#f2f4ea;padding:12px 15px;border-radius:13px;display:grid;gap:7px}
+#maps #tuning header{margin:0}
+#maps #defaults{color:var(--green);height:24px;padding:0 6px;font-size:12px}
+#tuning>div{display:grid;grid-template-columns:1fr auto;align-items:center}
+#maps #tuning label{font-weight:800;color:#314b41}
+#tuning output{color:var(--green);font-size:12px;font-variant-numeric:tabular-nums}
+#maps #tuning input{grid-column:1/-1;padding:0;border:none;accent-color:var(--green);height:19px;cursor:pointer;margin:1px 0;background:transparent;touch-action:none}
+#maps #census{line-height:1.6;font-variant-numeric:tabular-nums}
+@media(max-width:860px){
+.tunable .terrainLayout{grid-template-columns:1fr;gap:10px}
+#tuning{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 18px}
+#tuning header{grid-column:1/-1}
+#maps.tunable{width:min(740px,96vw)}
+}
+#npcMarker{pointer-events:none;position:fixed;transform:translate(-50%,-50%);border:3px solid #ffe23e;border-radius:50%;box-shadow:0 1px 4px #39270077,inset 0 1px 3px #39270055}
+#pilotHud{display:none;left:50%;transform:translateX(-50%);bottom:var(--edge);width:max-content;max-width:95vw;justify-content:center;flex-wrap:wrap;padding:7px 10px 7px 18px;gap:14px;background:#193d34ef;color:white;font-size:13px}
+#pilotHud kbd{font:inherit;font-weight:900;color:#ffe290;margin-right:4px}
+#pilotHud button{background:#fffef8;color:#1d5547}
+.piloting #pilotHud{display:flex}
+.piloting #npcMarker{border-width:2px;opacity:.55}
+.piloting :is(#brand,#tools,#actions,#library,#hint,#selectionDock,#dots,#layers,#zoom,#weatherPanel,#msg){display:none!important}
+#npcStatus{position:fixed;bottom:calc(var(--edge) + 72px);left:50%;transform:translateX(-50%);display:none;gap:8px;justify-items:center;pointer-events:none}
+.piloting #npcStatus{display:grid}
+#npcStatus>div:not([hidden]){display:flex;align-items:center;gap:10px;background:#193d34ed;border:1px solid #fff6;padding:9px 14px;border-radius:14px;color:#fffef5;box-shadow:0 3px 10px #172d2936}
+#interactHint kbd{background:#ffe290;color:#193d34;border-radius:5px;font:900 13px Nun;padding:3px 7px}
+#swimMeter{width:118px;height:10px;accent-color:#60ddd9;border:none;border-radius:6px;overflow:hidden}
+#swimMeter::-webkit-progress-bar{background:#46625b}
+#swimMeter::-webkit-progress-value{background:#60ddd9}
+.tired #swimMeter::-webkit-progress-value{background:#ffad63}
+#swimValue{min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
+#pilotHud[data-action="swing"] [data-act="swing"],#pilotHud[data-action="block"] [data-act="block"]{color:#ffe290;text-decoration:underline;text-underline-offset:5px}
+@media(max-width:850px){#npcStatus{bottom:126px}#pilotHud{gap:9px;font-size:12px}}
+</style>
+  <canvas id="view"></canvas>
+  <div id="npcMarker" hidden></div>
+  <div id="npcStatus"><div id="interactHint" hidden><kbd>E</kbd><span id="useLabel"></span></div>
+  <div id="swimHud" hidden>Swim stamina <progress aria-label="Swim stamina" id="swimMeter" value="100" max="100"></progress><span id="swimValue">100%</span></div></div>
+  <div id="pilotHud" class="panel"><span hidden id="floorBadge"></span><span><kbd>WASD</kbd>Move</span><span><kbd>Space</kbd>Jump</span><span><kbd>Shift</kbd>Sprint</span><span><kbd>E</kbd>Interact</span><span data-act="swing"><kbd>Left</kbd>Swing</span><span data-act="block"><kbd>Right</kbd>Block</span><span><kbd>← →</kbd>Orbit</span><button id="leaveNpc">God view · K</button></div>
+  <div id="dots"></div>
+  <div id="brand" class="panel"></div>
+  <div class="panel" id="tools"></div>
+  <div class="panel" id="actions"></div>
+  <div class="panel" id="library">
+    <header><h2>Asset library</h2></header>
+    <section>
+      <nav></nav>
+      <div id="wallpaper" hidden></div>
+      <div id="tiles"></div>
+      <footer></footer>
+    </section>
+  </div>
+  <div class="panel" id="layers">
+    <select aria-label="Visible floor">
+      <option value="-1">Auto floors</option>
+      <option value="6">Roofs</option>
+      <option value="5">Floor 6</option>
+      <option value="4">Floor 5</option>
+      <option value="3">Floor 4</option>
+      <option value="2">Floor 3</option>
+      <option value="1">Floor 2</option>
+      <option value="0">Ground</option>
+    </select>
+  </div>
+  <div class="panel" id="zoom"></div>
+  <div class="panel" id="hint"></div>
+  <div id="selectionDock">
+
+    <div class="panel" id="floorUI" hidden>
+      <div class="floorGroup">
+        <span>Floor</span>
+        <div id="floorNumbers" role="group" aria-label="Edit floor"></div>
+      </div>
+      <label for="crownStyle" hidden
+        >Top <span>roof</span>
+        <select id="crownStyle" aria-label="Top roof style">
+          <option value="hip">Hip</option>
+          <option value="gable">Gable</option>
+          <option value="flat">Flat</option>
+        </select>
+      </label>
+      <div class="floorGroup" hidden>
+        <div id="floorCover" role="group" aria-label="Exposed area">
+          <button data-cover="roof">Roof</button>
+          <button data-cover="terrace">Terrace</button>
+        </div>
+        <label for="roofStyle" hidden>
+          <select id="roofStyle" aria-label="Exposed roof style">
+            <option value="hip">Hip</option>
+            <option value="gable">Gable</option>
+            <option value="flat">Flat</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="panel" id="selection" hidden></div>
+  </div>
+  <div id="msg" hidden></div>
+  <dialog>
+    <header><h2>Hearth field guide</h2></header>
+    <p><strong>Maps.</strong> Open Maps to switch towns or preview and reroll new terrain. Adjust the sliders to change the current seed’s landscape. Density is relative to the preset. Animals sets the starting population. Play opens the selected map for editing. Use Map overview beside the zoom controls to see the full landscape. Use Export for a backup.</p>
+    <p><strong>NPC.</strong> Place villagers on open ground. Click a villager to select it. Press K to take control, WASD to move, Shift to sprint, Space to jump and K again to return to god view. Face a door, window, light or seat and press E. Press E again or move to stand up. Walk onto stairs from either end. Use E for ladders and Shift+E to descend at a stacked ladder. Press P to cycle pixel shaders, also available in Weather. Left-click to swing and hold right-click to guard. Orbit with the arrow keys or middle drag. Swim stamina recovers when resting. They prefer nearby paths. Use the eye to locate them and the bin to remove them.</p>
+    <p><strong>Creatures.</strong> Click or drag a creature onto clear ground. Use the eye to find it and the bin to remove it. The map remembers each home. Motion controls animation.</p>
+    <p>
+      <strong>Weather.</strong> Rain controls precipitation. Below 0°C it falls as snow. At 0°C rain and snow mix. Auto cycle changes the weather every 40 seconds. Turn Motion off for a still scene. Weather settings stay on this device.
+    </p>
+    <p>
+      <strong>Move around.</strong> Use WASD, Space-drag or right-drag to pan.
+      Middle-drag to orbit and tilt, even while moving with WASD. Scroll over a house to look inside. Press
+      <strong>T</strong> for a top-down plan view. Press T again to return to
+      3D.
+    </p>
+    <p>
+      <strong>Place one or paint a row.</strong> Drag an item straight from the
+      library onto the map to place one. To repeat a path or prop, click it in
+      the library, then drag across the map to paint. Press <strong>Esc</strong>
+      to stop.
+    </p>
+    <p>
+      <strong>Decorate a surface.</strong> In Props, choose Fruit bowl, Mug or
+      Vase and point at a table, desk, counter, shelf or crate. The small
+      glowing grid shows the surface. Click or drop to place. Crates stack on
+      other crates. Moving or copying furniture carries its contents. Deleting
+      it removes them too.
+    </p>
+    <p>
+      <strong>Terrain.</strong> Click the mountain icon to raise or dig terrain, including under buildings. Buildings stay level on their highest ground tile. Stone foundations fill the gaps.
+      Dig lowers the high tiles first. Once the area is level, dig again to lower it together. Height steps range from 25% to 100% of a tile. Scroll to zoom.
+      Alt+scroll resizes the brush. Press R to switch between Raise and Dig. Hold Shift to reverse direction temporarily. Flatten returns
+      tiles to base level. Red tiles are occupied. Ctrl+Z undoes a stroke.
+    </p>
+    <p>
+      <strong>Rotation.</strong> Select a building or prop and press Alt+R
+      for a 45° turn. Bridges and fortress gates stay aligned to the grid.
+    </p>
+    <p>
+      <strong>Edit objects.</strong> Press R to rotate an object while pointing
+      at it, dragging it or placing it. The next prop of that type keeps the
+      angle during this session. Select an object and press <strong>X</strong>
+      or Delete to remove it. Ctrl+Z undoes the last change.
+    </p>
+    <p>
+      <strong>Finishes.</strong> Double-click any part to select the building. Alt-click a wall tile, Alt-scroll to adjust the width, or Alt+Shift-click the full wall. Open Wallpaper for Walls, Roofs or Floors. Select a building for all surfaces of that type, or drag across exposed tiles for a smaller area. Choose a finish or press Y to cycle the selected finish. Press P to paint tiles or props. Middle-click to sample a color and finish. Choose a swatch to paint color alone. Scroll to resize the brush. Shift-click to paint a wall run. Bucket fills all walls and roofs. Choose
+      Original to clear a tint. Middle-click an unpainted path to select Original for props. Esc closes the brush.
+    </p>
+    <p>
+      <strong>Buildings.</strong> Drag a building by its wall to move it. Once the
+      whole building is selected you can also drag its roof. Ctrl-drag moves
+      a building directly from its roof.
+      Click a numbered floor to edit it. Floor 1 is the ground floor. Hold Alt
+      to highlight one full-height wall tile in yellow. Hold Shift with Alt
+      for the whole continuous wall. Release Shift to return to the previous width.
+      Drag a round handle to move a whole side. Select a numbered floor and hold Alt to show its height slider. Drag up to insert above that floor or down to remove the selected floor. Ctrl+Z undoes the drag.
+    </p>
+    <p>
+      To reshape part of a wall, hold Alt and point at the section you want.
+      Scroll to change the width or hold Shift for the whole span. Alt-drag the section in
+      or out. Press Esc to cancel.
+    </p>
+    <p>
+      <strong>Roofs.</strong> Click one tile, drag across a roof or terrace to select a rectangle or Alt+Shift-click a lower roof section. Use the arrows beside the selection
+      or Alt-drag vertically to raise or lower it. Without a selection,
+      Alt-drag edits one tile. Hold Alt and scroll to widen the preview.
+    </p>
+    <p>
+      Click an exposed roof beside a room to choose Terrace, Hip,
+      Gable or Flat. Lowering a ground-floor section trims the building.
+      Leave a connected room with at least a 2 × 2 m core for access.
+    </p>
+    <p>
+      Select a bridge, table, desk, counter or bench and Alt-drag an edge to resize it.
+      Alt-drag from the middle of a prop or window to center it between two tiles. Drag normally to snap back to tile centers. Decorations stay on the furniture while space allows.
+    </p>
+    <p>
+      <strong>Walls.</strong> Drag a palisade in eight directions or press R to turn a panel by 45 degrees. Point near a free end to connect pasted panels. Choose Wall in Props and drag along a grid line to
+      build a row. Press Esc to stop. Select any segment to move, rotate, or
+      delete it. Put a door or window on a segment, then choose Clear door or
+      Clear window to restore the wall.
+    </p>
+    <p>
+      <strong>Doors and windows.</strong> Teal shows where an opening will land.
+      Red means it will not fit. Click an existing opening, then point at a bare
+      wall on the same building and click to move it. Open Doors in the library
+      and drag a door or window onto a wall. You can also select Door or Window,
+      then click a wall. Press Esc to finish. Rooms that share a wall get an
+      opening automatically. Hover over a door or window to highlight it, then
+      drag it to any visible wall on that building with enough space. Select a
+      door or window and press X or Delete to remove it. For windows, choose
+      Closed, Open or Curtains.
+    </p>
+    <p>
+      <strong>Chimneys.</strong> Existing chimneys get an editable wood stove wherever there is a clear space. Double-click the building and choose Show stove to find it. Drag Chimney from Props onto a roof or an exposed floor. Its brick shaft starts on that floor and rises through the floors above. Choose Wood stove for a lit stove with a flue. Select the stove or a building with a visible chimney to adjust its smoke.
+    </p>
+    <p>
+      <strong>Water.</strong> Dig beside a pond to flood connected holes. Raise or dig the bed to change the depth. Raising the bed above the surface removes bridges and lilies on dry tiles. Drag to paint a pond or stream. Sand and pebbles
+      follow its banks. Drag a bridge in a straight line across water or press R
+      to choose the direction. Add lily pads on water. Erasing water also
+      removes its bridge sections and lilies. Press Esc to finish painting.
+    </p>
+    <p>
+      Shift+Alt-drag the top roof to change the whole building’s height.
+      On a lower roof, this adjusts the whole exposed section. Projecting corners get
+      columns automatically. Select a building to hide them or add a Column from
+      Props anywhere on the ground. Buildings snap to grid lines and wall
+      sections start one box wide.
+    </p>
+    <p>Drop fences onto a flat exposed roof to line them up with the edge.</p>
+    <p>
+      Choose a numbered floor and press + to insert a matching floor above it.
+      Higher rooms and terraces move up together. The − button removes the top
+      floor. Stairs fit in rooms at least 6 × 6 m. Smaller rooms
+      use ladders. Click the arrows by them to change levels. Drag stairs,
+      ladders or their openings to move both ends. Press R to turn a ladder in its one-tile opening. Linked ladders turn together.
+    </p>
+    <p>
+      <strong>Copy and save.</strong> Left-drag to select buildings
+      and objects together. Click an empty room tile or drag for a rectangle.
+      Double-click an interior tile to select its building with that floor active.
+      Choose Select objects, or Shift-drag from an empty tile to select furniture.
+      Click a building corner or a freestanding wall junction and press Y to cycle
+      between square, rounded and diagonal. X resets the corner to square.
+      Drag furniture to move it. Start a box on a freestanding wall
+      to select matching wall sections. Choose All walls or press Ctrl+A to
+      select the same kind on that floor or outdoors. Delete removes the
+      selection and Ctrl+Z restores it. Press Esc to leave a brush. Shift-drag
+      any highlighted item to clone the selection. Mint means the group fits.
+      Red means the drop is blocked. Ctrl+C copies a selection. Move the pointer and press Ctrl+V to paste.
+      On Mac, use Command instead of Ctrl. Changes save in this browser. Export
+      a map file to keep a backup.
+    </p>
+    <div id="files"></div>
+  </dialog>
+  <dialog id="maps" aria-label="Maps"></dialog>
+  <input type="file" accept=".json" hidden />
+</html>
+
+
+
+
+
+
+
+
+
