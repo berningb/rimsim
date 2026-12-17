@@ -1,0 +1,10 @@
+{
+  "name": "rimsim",
+  "compatibility_date": "2026-01-01",
+  "build": {
+    "command": "node deploy.cjs"
+  },
+  "assets": {
+    "directory": "./dist"
+  }
+}

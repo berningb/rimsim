@@ -16,3 +16,9 @@ node --test *.test.mjs
 ```
 
 The build produces a standalone HTML file in `outputs/`. See [the editor guide](work/README.md) for controls and asset workflows and [notices](work/Notices.txt) for third-party credits.
+
+## Cloudflare Workers
+
+Use the repository root as the project directory. Leave the Cloudflare build command empty and set the deploy command to `npx wrangler deploy`. Wrangler runs `node deploy.cjs` to copy the committed standalone game to `dist/index.html`. After editing source files, rebuild and commit `outputs/Hearth.html` with your changes.
+
+Run `npx wrangler dev` from the root to preview the site locally.

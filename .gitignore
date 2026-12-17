@@ -21,3 +21,5 @@ node_modules/
 !/work/roof[1-9].png
 !/work/floor[1-9].png
 !/work/wall*.png
+/dist/
+/.wrangler/
