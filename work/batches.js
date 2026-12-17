@@ -9,6 +9,13 @@ import * as T from "three";
 export function createBatches(layer) {
   const pools = new Map();
   const paint = createRoofPaint();
+  // Transparent batches sort by their shared center, which can put a distant
+  // eave over a nearer slope. Resolve the visible roof skin before blending.
+  const roofDepth = new T.MeshBasicMaterial({
+    transparent: true,
+    colorWrite: false,
+    depthWrite: true,
+  });
   const opaqueMaterial = new T.MeshStandardMaterial({
     roughness: 1,
     flatShading: true,
@@ -146,7 +153,8 @@ export function createBatches(layer) {
         row.alpha +
         "_" +
         row.finish +
-        (row.roofPaint?.length ? ":paint" : "");
+        (row.roofPaint?.length ? ":paint" : "") +
+        (row.alpha < 1 && row.roofHit ? ":fadeRoof" : "");
       let list = groups.get(key);
       if (!list) {
         list = [];
@@ -161,6 +169,16 @@ export function createBatches(layer) {
       if (slot.paintStart) slot.paintStart.value = paint.append(list);
       const mesh = reserve(slot, g, list.length);
       populate(mesh, list, alpha);
+      const fadingRoof = alpha < 1 && !!list[0].roofHit;
+      mesh.renderOrder = fadingRoof ? 2 : 0;
+      if (fadingRoof) {
+        const depth = (slot.depth ??= new T.InstancedMesh(g, roofDepth, 0));
+        depth.instanceMatrix = mesh.instanceMatrix;
+        depth.count = mesh.count;
+        depth.boundingSphere = mesh.boundingSphere;
+        depth.renderOrder = 1;
+        layer.add(depth);
+      }
       mesh.userData.finish = list[0].finish;
       layer.add(mesh);
       active.push(mesh);
@@ -174,6 +192,7 @@ export function createBatches(layer) {
     for (const { opaque, transparent } of pools.values()) {
       for (const slot of [...opaque, ...transparent]) {
         slot.mesh?.dispose();
+        slot.depth?.dispose();
         if (slot.material.transparent || slot.paintStart)
           slot.material.dispose();
       }
@@ -182,6 +201,7 @@ export function createBatches(layer) {
     pools.clear();
     paint.dispose();
     opaqueMaterial.dispose();
+    roofDepth.dispose();
   }
   return { clear, flush, dispose };
 }
