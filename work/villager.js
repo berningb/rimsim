@@ -97,7 +97,16 @@ function pose(a, t, phase, pace, run, look, turn, height, air, rise, land) {
   const arm = (0.39 + 0.3 * run) * swing + 0.035 * sin(2.6 * u) * idle;
   const spread = 0.05 + 0.032 * pace + air * (0.58 - 0.29 * rise) + land * 0.18;
   j.armL.rotation.set(arm + air * 0.46 + 0.26 * land, 0, spread);
-  j.armR.rotation.set(-arm - air * 0.64 + 0.26 * land, 0, -spread);
+  // A load in the hand dampens the backswing and clears the hip.
+  const carrying = a.home?.sim?.equipment && !j.axe?.visible;
+  j.armR.rotation.set(
+    -(carrying ? 0.44 : 1) * arm -
+      air * 0.64 +
+      0.26 * land -
+      (carrying ? 0.31 : 0),
+    0,
+    -spread - (carrying ? 0.18 : 0),
+  );
   j.body.position.y = 0.62 + 0.008 * sin(3 * u) * idle - 0.078 * land;
   j.body.rotation.set(
     (0.056 + 0.12 * run) * walking + 0.14 * air + 0.24 * land,

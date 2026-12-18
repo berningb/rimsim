@@ -16,7 +16,8 @@ const names = [
 const supplies = (grain = 0) => ({ wood: 0, grain, meat: 0 });
 const tools = { chop: "axe", farm: "hoe", hunt: "bow" };
 const gear = Object.values(tools);
-const items = [...gear, "wood", "grain", "meat"];
+export const armorKeys = ["helmet", "chest", "legs", "boots", "gloves"];
+const items = [...gear, ...armorKeys, "wood", "grain", "meat"];
 
 export function dropItem(m, n, ctx, { key, held }, id, clear) {
   const s = n?.sim;
@@ -27,9 +28,12 @@ export function dropItem(m, n, ctx, { key, held }, id, clear) {
     m.drops?.some((d) => d.id === id)
   )
     return false;
+  const armor = armorKeys.includes(key);
   if (
     held
-      ? !gear.includes(key) || s.equipment !== key
+      ? !(armor
+          ? s.armor?.[key] === true
+          : gear.includes(key) && s.equipment === key)
       : !Number.isSafeInteger(s.inventory[key]) || s.inventory[key] < 1
   )
     return false;
@@ -64,7 +68,8 @@ export function dropItem(m, n, ctx, { key, held }, id, clear) {
   }
   if (!spot) return false;
   (m.drops ??= []).push(spot);
-  if (held) {
+  if (held && armor) s.armor[key] = false;
+  else if (held) {
     s.equipment = null;
     s.quickIndex = -1;
   } else s.inventory[key]--;
@@ -84,6 +89,17 @@ export function moveItem(from, to, key) {
 }
 
 export function equip(s, key) {
+  if (armorKeys.includes(key)) {
+    const worn = s.armor?.[key] === true;
+    if (worn) {
+      if (!moveItem(null, s.inventory, key)) return false;
+    } else {
+      if (!(s.inventory[key] > 0)) return false;
+      s.inventory[key]--;
+    }
+    (s.armor ??= {})[key] = !worn;
+    return true;
+  }
   if (!gear.includes(key)) return false;
   const old = s.equipment;
   if (key !== old && !(s.inventory[key] > 0)) return false;
@@ -94,9 +110,11 @@ export function equip(s, key) {
   return true;
 }
 
-function migrate(bag, initial = 0) {
+function migrate(bag, initial = 0, armor = 0) {
   for (const k of gear)
     if (!Number.isSafeInteger(bag[k]) || bag[k] < 0) bag[k] = initial;
+  for (const k of armorKeys)
+    if (!Number.isSafeInteger(bag[k]) || bag[k] < 0) bag[k] = armor;
 }
 
 const skills = ["chop", "farm", "hunt", "haul"];
@@ -117,12 +135,13 @@ export function initColony(m) {
   const c = (m.colony ??= {});
   c.minutes ??= 480;
   c.speed ??= 1;
+  const newStock = c.stock == null;
   c.stock ??= supplies(8);
   c.store ??= { x: 0, z: 0 };
   c.plots ??= [];
   c.chop ??= [];
   c.hunt ??= [];
-  migrate(c.stock, 1);
+  migrate(c.stock, 1, newStock ? 1 : 0);
   for (const n of m.npcs ?? []) initPerson(m, n);
   return c;
 }
@@ -140,6 +159,16 @@ export function initPerson(m, n) {
       energy: 90,
       skills: { chop: 1, farm: 1, hunt: 1, haul: 1, [specialty]: 3 },
       priority: { chop: 3, farm: 3, hunt: 3, haul: 1, [specialty]: 2 },
+      // A starting routine for new villagers only. Retain saved schedules.
+      schedule: Array.from({ length: 24 }, (_, hour) =>
+        hour < 6 || hour >= 22
+          ? "sleep"
+          : hour >= 18 && hour < 20
+            ? "free"
+            : (hour >= 9 && hour < 12) || (hour >= 14 && hour < 17)
+              ? "work"
+              : "any",
+      ),
       inventory: supplies(),
       equipment: tools[specialty],
       task: "Idle",
@@ -151,6 +180,9 @@ export function initPerson(m, n) {
   if (!Array.isArray(s.schedule) || s.schedule.length !== 24)
     s.schedule = Array(24).fill("any");
   migrate((s.inventory ??= supplies()));
+  if (!s.armor || typeof s.armor !== "object" || Array.isArray(s.armor))
+    s.armor = {};
+  for (const key of armorKeys) s.armor[key] = s.armor[key] === true;
   if (!gear.includes(s.equipment)) s.equipment = null;
   return s;
 }

@@ -47,6 +47,54 @@ export function lootArt(key) {
     stamp(13,6,['fe','.ccb','.dpcb','..drcb','...dpcb','....def','.....e'])
     stamp(19,2,['...vvv','.vvvvu','vvvuut','..uutt','...ut','...t'])
     stamp(3,19,['..p','.ppc','pprrp','rrrp','crp'])
+  } else if (key === 'helmet') {
+    stamp(4,3,[
+      '.......ffed','.....vvfeduus','...vwvufeduttts','..vwvuufedutttss',
+      '.vwvuutfeduttttss','.vvuuttfedtttttss','vvuutttfedtttsssss',
+      'vuuttttfeettssssss','ffffffeffeeeeeeddd','eddddddeeddddddccc',
+      'utssssseeskkkkkkst','utskkkkedkkkkkkkst','utskkkkedkkkkkkkst',
+      'vutskkkedkkkkkkstu','vvuutskedkkkksstut','uvvuuutedsstuuutts',
+      '.uvvuuttsuttuttts','.tuvvuttsuttttsss','..ttuvutusuttsss',
+      '...sttuutusssss','.....sttsssss','.......sss',
+    ])
+  } else if (key === 'chest') {
+    stamp(2,4,[
+      '....ffed........feed','..vvvuffed....deftuuut',
+      '.vwvuuttffeeeeddtttttss','vwvuuttssdddddcttuuuttts',
+      'vvuuttsvvuuuutttuvuuttts','ffeedcswvvvuuttttsseddcc',
+      'edccbstvvvuuttttuutsbbcc','....stvvuutffettuuts',
+      '....sttuuutfedttttss','.....sttttuedssttss',
+      '.....vuuuttsuutttss','.....suuvvuuutttsss',
+      '.....tssstuvutsssst','.....vuuuttstuuutts',
+      '.....tuuutttttttsss','.....cddcdffeedcccb',
+      '.....bcbbbefbedbbbb','....stttttfeedtttsss',
+      '....vuuuuutstuuuttts','...vuuuttts.stttttsss',
+      '...feeeeedd.ddddddccc',
+    ])
+  } else if (key === 'legs') {
+    stamp(5,3,[
+      '.cddddddfffedddcc','.bccccccfbcdbbbbb','.bbbbbcbfeedbbbbb',
+      'vvuutttsttttuuttts','uvvuuttsttuuutttss','tuuvvuttstttttssst',
+      'sttuuuttstttssstts','vvuuttts..tuutttss','uuvuutts..ttttttss',
+      'tttuutts..stttssss','ssttttss..ssssssss','ffeedddc..eeedddcc',
+      'uvvuutts..vuuuttts','vwwvuuts..uvvuutts','uvvuutts..tuuuttss',
+      '.tuutts....ttttss','.stttss....stttss','.vuutts....uuttss',
+      '.tuutss....ttttss','.suttts....stttss','.feeedc....eeeddc',
+    ])
+  } else if (key === 'boots') {
+    for (const [x,y] of [[14,3],[3,5]]) stamp(x,y,[
+      '...vvuuutts','...uuvvutts','...feedddcc','....tuutss',
+      '....vvuuts','....uvutts','....tuutss','....vvuuts',
+      '....tuutss','....eddccb','....dbecbb','...cddccbb',
+      '..vvuutccb','.vwuutttcb','vvuuttsccb','tuutsscccb','bbbbbbbbbb','bbbbb..bbb',
+    ])
+  } else if (key === 'gloves') {
+    for (const [x,y] of [[14,3],[3,6]]) stamp(x,y,[
+      '.vvuutttss','.uvvuuttss','..uuvutts','..ttuutss','..feedddc',
+      '..edccccc','..vvuutts','.uvvvuutts','vtuuvuutts','usvvuuttss',
+      'tsffeedddc','tsvututus','.suutututs','..tsustuts','..ututtutt',
+      '..tsustuss','....ts.t',
+    ])
   } else if (key === 'grain') {
     for (const [x,y,lean] of [[6,8,1],[20,7,-1],[13,3,0]]) {
       for(let j=0;j<23-y;j++) stamp(x+Math.round(j*lean*.6),y+j,['ed'])

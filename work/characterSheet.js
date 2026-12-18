@@ -6,6 +6,11 @@ import { portrait } from "./portrait.js";
 
 const tools = ["axe", "hoe", "bow"];
 
+const armor = ["helmet", "chest", "legs", "boots", "gloves"];
+const gear = [...tools, ...armor];
+const equipped = (s, key) => !!key && (s.equipment === key || !!s.armor?.[key]);
+const status = (key) => (armor.includes(key) ? "Worn" : "Held");
+
 const jobs = {
   chop: "Woodcutting",
   farm: "Farming",
@@ -71,7 +76,7 @@ const css = `
 #characterSheet .cs-pack button:nth-child(-n+5) {border-color:#be8e4f}
 #characterSheet .cs-pack button:nth-child(-n+5)::before {content:counter(hot);counter-increment:hot;position:absolute;top:2px;left:4px;color:#ffd699;font-size:11px}
 #characterSheet .cs-pack {counter-reset:hot}
-#characterSheet .cs-pack .cs-inhand::after {content:"Held";font-size:11px;position:absolute;bottom:0;left:1px;background:#604322;color:#ffdf99;padding:0 4px}
+#characterSheet .cs-pack .cs-inhand::after {content:attr(data-status);font-size:11px;position:absolute;bottom:0;left:1px;background:#604322;color:#ffdf99;padding:0 4px}
 #characterSheet .cs-pack .cs-inhand canvas {opacity:.52}
 #characterSheet .cs-slot b {position:absolute;right:5px;bottom:1px;color:#ffcf7a;text-shadow:1px 1px #000,-1px -1px #000}
 #characterSheet .cs-center {background:radial-gradient(ellipse at 50% 28%,#535567,#30323f 48%,#272834);align-items:center; padding:12px}
@@ -80,7 +85,14 @@ const css = `
 #characterSheet .cs-portrait canvas {position:absolute;width:100%;height:100%;object-fit:contain}
 #characterSheet .cs-divider {display:flex;align-items:center;gap:10px;color:#d8b47d;font:bold 16px Georgia;width:100%}
 #characterSheet .cs-divider:before,#characterSheet .cs-divider:after {content:"";height:1px;background:#777076;box-shadow:0 2px #181922;flex:1}
-#characterSheet .cs-held{width:70px}
+#characterSheet .cs-gear{display:grid;width:100%;max-width:220px;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#characterSheet .cs-gear button{width:100%;display:grid;place-items:center;padding-bottom:14px}
+#characterSheet .cs-gear button:after{content:attr(data-label);position:absolute;bottom:3px;font-size:12px;color:#e5d6bd}
+#characterSheet .cs-gear button:disabled{opacity:1}
+#characterSheet .cs-gear button:disabled canvas{opacity:.28;filter:grayscale(1)}
+#characterSheet .cs-gear button[data-key]{border-color:#ca9658;background:linear-gradient(#403132,#25212a)}
+#characterSheet .cs-gear button.cs-target{outline:2px solid var(--gold)}
+#characterSheet .cs-center small{text-align:center}
 #characterSheet .cs-bar {height:11px;background:#12121b;border:1px solid #52505b;box-shadow:0 1px #111; margin-top:4px}
 #characterSheet .cs-bar i {display:block;height:100%;box-shadow:inset 0 2px #ffffff42,inset 0 -2px #0004}
 #characterSheet .cs-row {display:flex;justify-content:space-between;align-items:center;gap:7px}
@@ -106,8 +118,8 @@ const css = `
  #characterSheet header{display:grid;grid-template-columns:1fr 1fr;padding-right:46px;gap:2px}
  #characterSheet .cs-pack {grid-template-columns:repeat(5,1fr);max-width:350px;margin:auto;width:100%}
  #characterSheet .cs-center{display:grid;grid-template-columns:1fr 1fr;justify-items:center}
- #characterSheet .cs-portrait{grid-row:2/5;grid-column:1}
- #characterSheet .cs-name{grid-column:1/-1}
+ #characterSheet .cs-portrait{grid-row:2/4;grid-column:1}
+ #characterSheet .cs-center small,#characterSheet .cs-name{grid-column:1/-1}
  #characterSheet .cs-main.cs-other section:last-child{order:-1}
 }
 `;
@@ -117,7 +129,7 @@ export function createCharacterSheet(dispatch) {
   root.id = "characterSheet";
   root.setAttribute("aria-label", "Villager details");
   root.innerHTML = `<style>${css}</style><div class="cs-frame">
-  <header>${["Inventory", "Character", "Schedule", "Work priority", "Stockpile"].map((name, i) => `<button data-tab="${i}">${name}</button>`).join("")}
+  <header>${["Inventory", "Character", "Schedule", "Work priority"].map((name, i) => `<button data-tab="${i}">${name}</button>`).join("")}
   <button id="cs-close" aria-label="Close">×</button></header>
   <div class="cs-main">
     <section class="cs-bag"><h3>Inventory</h3>
@@ -130,8 +142,11 @@ export function createCharacterSheet(dispatch) {
     <section class="cs-center">
       <div class="cs-name"></div><div class="cs-portrait"></div>
       <div class="cs-divider">Equipped</div>
-      <button class="cs-slot cs-held"></button><span class="cs-label"></span>
-      <small>Drag a tool here to equip it.</small>
+      <div class="cs-gear">
+        ${armor.map((key) => `<button class="cs-slot cs-armor" data-armor="${key}" data-label="${cap(key)}"></button>`).join("")}
+        <button class="cs-slot cs-held" data-label="Hand"></button>
+      </div>
+      <small>Click gear or drag it onto the villager. Click again to put it away.</small>
     </section>
     <section>
       <h3 class="cs-heading"></h3>
@@ -146,7 +161,9 @@ export function createCharacterSheet(dispatch) {
   const find = (sel) => root.querySelector(sel);
   const all = (sel) => [...root.querySelectorAll(sel)];
   const slots = all(".cs-pack button"),
-    held = find(".cs-held");
+    held = find(".cs-held"),
+    worn = all(".cs-armor");
+  for (const el of worn) el.append(lootArt(el.dataset.armor));
   const tabs = all("[data-tab]"),
     main = find(".cs-main"),
     wide = find(".cs-wide"),
@@ -213,17 +230,22 @@ export function createCharacterSheet(dispatch) {
       if (key) {
         el.dataset.key = key;
         el.append(lootArt(key), document.createElement("b"));
-      } else delete el.dataset.key;
+      } else {
+        delete el.dataset.key;
+        if (el.dataset.armor) el.append(lootArt(el.dataset.armor));
+      }
     }
     el.disabled = !key;
     if (key) showText(el.lastChild, count > 1 ? count : "");
     const label = key
-      ? (isHeld ? "Put away " : tools.includes(key) ? "Equip " : "Select ") +
+      ? (isHeld ? "Put away " : gear.includes(key) ? "Equip " : "Select ") +
         cap(key) +
         " × " +
         count
       : isHeld
-        ? "Drag a tool here"
+        ? el.dataset.armor
+          ? "Empty " + el.dataset.armor + " slot"
+          : "Drag a tool here"
         : "Empty slot";
     el.title = label;
     el.setAttribute("aria-label", label);
@@ -233,7 +255,6 @@ export function createCharacterSheet(dispatch) {
     );
   }
   function render() {
-    tabs[4].hidden = !colony?.enabled;
     if (tab === 1) {
       anatomy ??= createAnatomy(body);
       anatomy.update(person, colony);
@@ -244,30 +265,33 @@ export function createCharacterSheet(dispatch) {
     const s = person.sim,
       bag = s.inventory;
     const list = inventorySlots(s);
-    if (
-      !selected ||
-      (selected.held ? s.equipment !== selected.key : !bag[selected.key])
-    )
-      selected = s.equipment
-        ? { key: s.equipment, held: true }
-        : list.some(Boolean)
-          ? { key: list.find(Boolean), held: false }
-          : null;
+    if (!selected || !(equipped(s, selected.key) || bag[selected.key])) {
+      const key = s.equipment || list.find(Boolean);
+      selected = key ? { key, held: equipped(s, key) } : null;
+    } else selected.held = equipped(s, selected.key);
     slots.forEach((el, i) => {
       const key = list[i] || undefined,
-        active = !!key && key === s.equipment;
-      slot(el, key, active ? bag[key] + 1 : bag[key]);
+        active = equipped(s, key);
+      slot(el, key, (bag[key] || 0) + Number(active));
       el.dataset.index = i;
       el.classList.toggle("cs-inhand", active);
       if (active) {
-        el.title = cap(key) + " · Held";
+        el.dataset.status = status(key);
+        el.title = "Put away " + cap(key) + " · " + status(key);
         el.setAttribute("aria-label", el.title);
       }
     });
     slot(held, s.equipment || undefined, 1, true);
-    showText(find(".cs-label"), s.equipment ? cap(s.equipment) : "Empty hands");
+    for (const el of worn) {
+      const key = el.dataset.armor;
+      slot(el, s.armor?.[key] ? key : undefined, 1, true);
+    }
     showText(find(".cs-name"), s.name);
-    const artKey = person.id + "-" + s.equipment;
+    const artKey = [
+      person.id,
+      s.equipment,
+      ...armor.map((k) => !!s.armor?.[k]),
+    ].join("-");
     if (lastArt !== artKey) {
       find(".cs-portrait").replaceChildren(portrait(person));
       lastArt = artKey;
@@ -276,7 +300,9 @@ export function createCharacterSheet(dispatch) {
       find(".cs-selection"),
       selected
         ? cap(selected.key) +
-            (selected.held ? " · Held" : " × " + bag[selected.key])
+            (selected.held
+              ? " · " + status(selected.key)
+              : " × " + bag[selected.key])
         : "Empty pack",
     );
     find(".cs-drop").disabled = !selected;
@@ -294,11 +320,7 @@ export function createCharacterSheet(dispatch) {
   }
   function use(item) {
     selected = item;
-    if (tools.includes(item.key)) {
-      if (!item.held && person.sim.equipment === item.key) {
-        render();
-        return;
-      }
+    if (gear.includes(item.key)) {
       selected = { key: item.key, held: !item.held };
       act("equip", item.key);
     } else render();
@@ -306,24 +328,30 @@ export function createCharacterSheet(dispatch) {
   const bagZone = find(".cs-bag"),
     center = find(".cs-center"),
     frame = find(".cs-frame");
+  const targets = [center, bagZone, ...worn, held];
   function target(e) {
     const el = document.elementFromPoint(e.clientX, e.clientY);
     if (!el) return null;
     if (!frame.contains(el)) return "drop";
     if (bagZone.contains(el)) return bagZone;
-    if (!drag.item.held && tools.includes(drag.item.key) && center.contains(el))
-      return center;
+    const { key, held: active } = drag.item;
+    if (!active && gear.includes(key) && center.contains(el)) {
+      const zone = el.closest(".cs-slot");
+      if (!zone) return center;
+      if (zone === held ? tools.includes(key) : zone.dataset.armor === key)
+        return zone;
+    }
     return null;
   }
   function cancel() {
     drag?.ghost?.remove();
     drag = null;
-    for (const zone of [center, bagZone]) zone.classList.remove("cs-target");
+    for (const zone of targets) zone.classList.remove("cs-target");
   }
-  for (const el of [...slots, held]) {
+  for (const el of [...slots, held, ...worn]) {
     const item = () => ({
       key: el.dataset.key,
-      held: el === held || el.dataset.key === person.sim.equipment,
+      held: equipped(person.sim, el.dataset.key),
     });
     el.onclick = (e) => {
       if (!e.detail && el.dataset.key) use(item());
@@ -346,7 +374,7 @@ export function createCharacterSheet(dispatch) {
         top: e.clientY + "px",
       });
       const dest = target(e);
-      for (const zone of [center, bagZone])
+      for (const zone of targets)
         zone.classList.toggle("cs-target", zone === dest);
     };
     el.onpointerup = (e) => {
@@ -355,16 +383,18 @@ export function createCharacterSheet(dispatch) {
         dest = target(e);
       cancel();
       const s = person.sim;
-      if (item.held ? s.equipment !== item.key : !s.inventory[item.key])
+      if (item.held ? !equipped(s, item.key) : !s.inventory[item.key])
         return render();
-      if (!ghost || dest === center) use(item);
+      if (!ghost || dest === center || dest === held || worn.includes(dest))
+        use(item);
       else if (dest === bagZone) {
         const index = slots.indexOf(
           document.elementFromPoint(e.clientX, e.clientY)?.closest(".cs-slot"),
         );
-        if (index >= 0 || el === held) {
-          act("moveSlot", { key: item.key, index, stow: el === held });
-          selected = { key: item.key, held: person.sim.equipment === item.key };
+        const stow = center.contains(el);
+        if (index >= 0 || stow) {
+          act("moveSlot", { key: item.key, index, stow });
+          selected = { key: item.key, held: equipped(person.sim, item.key) };
           render();
         }
       } else if (dest === "drop") drop(item);

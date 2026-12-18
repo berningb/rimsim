@@ -53,7 +53,7 @@ function puppet(kind, parts, batch) {
   }
   const meshes = parts
     .filter((p) => p.kind === kind)
-    .map(({ id, node, key, color }) => {
+    .map(({ id, node, key, color, armor, tool }) => {
       const instance = batch.addInstance(id);
       batch.setColorAt(instance, color);
       const matrix =
@@ -62,7 +62,7 @@ function puppet(kind, parts, batch) {
           : new T.Matrix4()
               .makeTranslation(...rest[key].map((x) => -x))
               .multiply(node.matrix);
-      return { instance, matrix, joint: joints[key] };
+      return { instance, matrix, joint: joints[key], armor, tool };
     });
   const tmp = new T.Matrix4();
   let visible = true;
@@ -77,12 +77,19 @@ function puppet(kind, parts, batch) {
     dispose() {
       for (const p of meshes) batch.deleteInstance(p.instance);
     },
-    pose() {
+    pose(equipped, carried) {
+      // The chopping action animates its own axe. Restore the neutral grip for carrying.
+      if (joints.axe && !joints.axe.visible) joints.axe.rotation.set(0, 0, 0);
       root.updateMatrixWorld();
       for (const p of meshes) {
-        if (p.joint === joints.axe) {
-          batch.setVisibleAt(p.instance, visible && p.joint.visible);
-          if (!p.joint.visible) continue;
+        if (p.armor || p.joint === joints.axe) {
+          const enabled = p.armor
+            ? !!equipped?.[p.armor]
+            : p.tool
+              ? !p.joint.visible && carried === p.tool
+              : p.joint.visible;
+          batch.setVisibleAt(p.instance, visible && enabled);
+          if (!enabled) continue;
         }
         batch.setMatrixAt(
           p.instance,
@@ -415,10 +422,15 @@ export function createWildlife(
   );
   const ids = new Map(geometries.map((g) => [g, batch.addGeometry(g)]));
   const pieces = nodes.map((node) => {
-    const [kind, key, hex] = node.name.split("_");
+    const [kind, key, hex, slot] = node.name.split("_");
     return {
       kind,
       key,
+      tool: key === "axe" && ["axe", "hoe", "bow"].includes(slot) ? slot : null,
+      armor:
+        kind === "villager" && /^(helmet|chest|legs|boots|gloves)$/.test(slot)
+          ? slot
+          : null,
       color: new T.Color(parseInt(hex, 16)),
       node,
       id: ids.get(node.geometry),
@@ -432,8 +444,8 @@ export function createWildlife(
   world.add(batch);
   function thumbnail(type) {
     const group = new T.Group();
-    for (const { kind, node, color, key } of pieces) {
-      if (kind !== type || key === 'axe') continue;
+    for (const { kind, node, color, key, armor } of pieces) {
+      if (kind !== type || key === "axe" || armor) continue;
       const mesh = node.clone();
       mesh.material = new T.MeshStandardMaterial({
         color,
@@ -753,7 +765,9 @@ export function createWildlife(
           else harePose(a, t, dt, env, animals);
         }
       }
-      a.pose();
+      // A sim can be initialized after its actor was spawned.
+      if (a.npc) a.home.sim = m.npcs?.find((n) => n.id === a.home.id)?.sim;
+      a.pose(a.home.sim?.armor, a.home.sim?.equipment);
       const pos = a.root.position,
         shadow = animalShadows.value[slot++];
       shadow?.set(

@@ -66,11 +66,24 @@ const { chromium } = require("playwright"),
     await click("tool:chop");
     await p.mouse.click(904, 544);
     await click("tool:hunt");
-    await p.mouse.click(666, 495);
+    // The hare moves before the hunt order. Sweep its starting area.
+    await p.mouse.move(630, 495);
+    await p.mouse.down();
+    await p.mouse.move(738, 495, { steps: 6 });
+    await p.mouse.up();
     await click("tool:farm");
     for (let i = 0; i < 3; i++) await p.mouse.click(716 + i * 30, 570);
     await click("tool");
-    await p.waitForTimeout(6600);
+    await p.waitForFunction(
+      () => {
+        const c = JSON.parse(localStorage.getItem("hearth.map.v1")).colony;
+        return (
+          c.stock.wood && c.stock.meat && c.plots.some((p) => p.growth > 0)
+        );
+      },
+      null,
+      { timeout: 20000, polling: 300 },
+    );
     let m = await data();
     console.log(
       m.colony,
@@ -102,9 +115,21 @@ const { chromium } = require("playwright"),
     assert.equal((await data()).npcs[2].sim.priority.farm, (old + 1) % 5);
     await sheet.screenshot({ path: "workPreview.png" });
     await sheet.locator("[data-tab='2']").click();
+    assert.equal(await sheet.locator("[data-tab]").count(), 4);
+    assert.equal(await sheet.locator(".cs-stock").count(), 0);
+    await sheet.locator(".cs-key button[data-mode=free]").click();
+    const cells = sheet.locator(".cs-day tbody tr").nth(1).locator("button");
+    const start = await cells.nth(12).boundingBox(),
+      end = await cells.nth(15).boundingBox();
+    await p.mouse.move(start.x + 10, start.y + 10);
+    await p.mouse.down();
+    await p.mouse.move(end.x + 10, end.y + 10, { steps: 5 });
+    await p.mouse.up();
+    assert.deepEqual(
+      (await data()).npcs[1].sim.schedule.slice(12, 16),
+      Array(4).fill("free"),
+    );
     await sheet.screenshot({ path: "planPreview.png" });
-    await p.locator("#characterSheet [data-tab='4']").click();
-    assert.ok(await p.locator("#characterSheet .cs-stock").isVisible());
     await p.locator("#characterSheet [data-tab='0']").click();
     await p.keyboard.press("1");
     await p.keyboard.press("k");

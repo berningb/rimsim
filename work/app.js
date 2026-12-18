@@ -1,5 +1,6 @@
 import { preparePortraits } from "./portrait.js";
-import { loadGroundItems } from "./groundItems.js";
+import { loadKit } from "./wearKit.js";
+import { armorKeys } from "./colonySim.js";
 import axeKit from "./axe.glb";
 import { Backpack } from "lucide";
 import { lootArt } from "./lootArt.js";
@@ -257,7 +258,7 @@ const groups = {
   Doors: ["entry", "window"],
   Creatures: ["hare", "bird", "hawk"],
   NPC: ["villager"],
-  Items: ["axe", "hoe", "bow", "wood", "grain", "meat"],
+  Items: ["axe", "hoe", "bow", ...armorKeys, "wood", "grain", "meat"],
   Defense: ["stakes", "braced", "fortgate", "forttower", "bastion"],
 };
 const isActor = (t) => groups.Creatures.includes(t) || groups.NPC.includes(t);
@@ -7473,7 +7474,7 @@ $("[type=file]").onchange = async (e) => {
         ["grain", "wood", "meat"].every(
           (k) => Number.isSafeInteger(o?.[k]) && o[k] >= 0,
         ) &&
-        ["axe", "hoe", "bow"].every(
+        ["axe", "hoe", "bow", ...armorKeys].every(
           (k) =>
             o[k] === undefined || (Number.isSafeInteger(o[k]) && o[k] >= 0),
         );
@@ -8361,7 +8362,7 @@ pixelSelect.onchange = () => {
 };
 const loader = new GLTFLoader();
 const faunaReady = loader.loadAsync(fauna);
-const groundReady = loadGroundItems(loader);
+
 Promise.all(
   [
     kit,
@@ -8404,6 +8405,7 @@ Promise.all(
     loader.loadAsync(axeKit),
   ]))
     animals.add(...[...kit.scene.children]);
+  makeItem = await loadKit(loader, animals);
   let pendingDoors = false;
   wildlife = createWildlife(
     world,
@@ -8432,7 +8434,7 @@ Promise.all(
     btn($("nav"), null, k, () => tab(k), k);
     if (k !== "Items") for (let t of groups[k]) thumbs[t] = thumb(t);
   }
-  makeItem = await groundReady;
+
   preparePortraits(renderer, wildlife, makeItem);
   preview = false;
   renderer.shadowMap.enabled = true;

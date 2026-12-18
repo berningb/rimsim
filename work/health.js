@@ -10,6 +10,32 @@ export const parts = [
   "footL",
   "footR",
 ];
+export const coveredBy = {
+  head: "helmet",
+  torso: "chest",
+  armL: "chest",
+  armR: "chest",
+  handL: "gloves",
+  handR: "gloves",
+  legL: "legs",
+  legR: "legs",
+  footL: "boots",
+  footR: "boots",
+};
+export function protection(s, part) {
+  return s.armor?.[coveredBy[part]] === true ? 0.5 : 0;
+}
+export function damage(s, part, amount) {
+  if (!parts.includes(part) || !Number.isFinite(amount) || amount <= 0)
+    return 0;
+  const hp = bodyHealth(s);
+  const loss = Math.min(
+    hp[part],
+    Math.ceil(amount * (1 - protection(s, part))),
+  );
+  hp[part] -= loss;
+  return loss;
+}
 export function bodyHealth(s) {
   if (!s.health || typeof s.health !== "object" || Array.isArray(s.health))
     s.health = {};
@@ -22,13 +48,10 @@ export function bodyHealth(s) {
 // A level-ground jump lands at about 7 m/s. Only hard landings cause injury.
 export function land(s, impact) {
   if (!(impact > 8.8)) return false;
-  const hp = bodyHealth(s);
-  const damage = Math.ceil((impact - 8.8) * 5);
+  const amount = Math.ceil((impact - 8.8) * 5);
   for (const side of ["L", "R"]) {
-    const foot = "foot" + side,
-      leg = "leg" + side;
-    hp[foot] = Math.max(0, hp[foot] - damage);
-    hp[leg] = Math.max(0, hp[leg] - Math.floor(damage / 2));
+    damage(s, "foot" + side, amount);
+    damage(s, "leg" + side, Math.floor(amount / 2));
   }
   return true;
 }

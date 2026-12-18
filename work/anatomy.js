@@ -1,3 +1,5 @@
+import { armorModel, dress } from "./wearKit.js";
+import { coveredBy, protection } from "./health.js";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import villager from "./villager.glb";
@@ -132,6 +134,8 @@ export function createAnatomy(container) {
   const stats = [...container.querySelectorAll("strong")];
   const meters = [...container.querySelectorAll(".cs-info i")];
   const canvas = find("canvas");
+  const armor = armorModel();
+  let sim;
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
   const key = new T.DirectionalLight(0xffe4bb, 2.35),
@@ -141,6 +145,11 @@ export function createAnatomy(container) {
   scene.add(key, rim, new T.HemisphereLight(0xfff6ef, 0xb1c1f5, 1.85));
   const ray = new T.Raycaster(),
     meshes = [];
+  for (const piece of armor.children) {
+    piece.material = piece.material.clone();
+    meshes.push(piece);
+  }
+  scene.add(armor);
   const hp = {};
   let renderer,
     frame,
@@ -164,7 +173,7 @@ export function createAnatomy(container) {
         canvas.height !== Math.floor(h * scale)
       )
         renderer.setSize(w * scale, h * scale, false);
-      camera.top = Math.max(1, (0.59 * h) / w);
+      camera.top = Math.max(1.08, (0.59 * h) / w);
       camera.right = (camera.top * w) / h;
       camera.left = -camera.right;
       camera.bottom = -camera.top;
@@ -211,6 +220,17 @@ export function createAnatomy(container) {
       !part && hp[k] === 100
         ? "No injuries"
         : labels[k] + " · " + state(hp[k]) + " · " + hp[k] + "%";
+    if (part && sim) {
+      const gear = coveredBy[k];
+      line.textContent += protection(sim, k)
+        ? " · " +
+          gear[0].toUpperCase() +
+          gear.slice(1) +
+          " −" +
+          Math.round(protection(sim, k) * 100) +
+          "%"
+        : " · Unarmored";
+    }
     line.style.color = color(hp[k]);
     redraw();
   }
@@ -232,7 +252,10 @@ export function createAnatomy(container) {
       },
       camera,
     );
-    return ray.intersectObjects(meshes, false)[0]?.object.userData.region;
+    return ray.intersectObjects(
+      meshes.filter((m) => m.visible),
+      false,
+    )[0]?.object.userData.region;
   }
   canvas.onpointerdown = (e) => {
     if (!e.isPrimary || e.button !== 0) return;
@@ -269,7 +292,8 @@ export function createAnatomy(container) {
     el.style.backgroundColor = tint;
   }
   function update(n, colony) {
-    const s = n.sim;
+    const s = (sim = n.sim);
+    dress(armor, s.armor);
     if (container.hidden) {
       container.hidden = false;
       if (!renderer) load();
@@ -297,7 +321,12 @@ export function createAnatomy(container) {
       mode[0].toUpperCase() + mode.slice(1),
       ...feelings(s, colony, worst, hp[worst]),
     ];
-    const signature = [s.name, ...values, ...Object.values(hp)].join("|");
+    const signature = [
+      s.name,
+      JSON.stringify(s.armor),
+      ...values,
+      ...Object.values(hp),
+    ].join("|");
     if (signature === last) return;
     last = signature;
     find(".cs-name").textContent = s.name;

@@ -4,6 +4,7 @@ import { createCharacterSheet } from "./characterSheet.js";
 import { createColonyUI } from "./colonyUI.js";
 import { createFields } from "./fields.js";
 import {
+  armorKeys,
   initColony,
   tickColony,
   manualJob,
@@ -164,7 +165,9 @@ export function colonyManager(api) {
     const s = n.sim,
       key = slots(s)[index];
     if (!key) return true;
-    if (["axe", "bow", "hoe"].includes(key)) {
+    if (armorKeys.includes(key)) {
+      if (!cycle) equip(s, key);
+    } else if (["axe", "bow", "hoe"].includes(key)) {
       if (!cycle || s.equipment !== key) equip(s, key);
     } else {
       if (s.equipment) equip(s, s.equipment);
@@ -187,7 +190,7 @@ export function colonyManager(api) {
     if (!(i >= 0 && i < 5)) i = delta > 0 ? -1 : 0;
     for (let k = 0; k < 5; k++) {
       i = (i + Math.sign(delta) + 5) % 5;
-      if (row[i]) return chooseSlot(i, true);
+      if (row[i] && !armorKeys.includes(row[i])) return chooseSlot(i, true);
     }
     return true;
   }
@@ -333,7 +336,8 @@ export function colonyManager(api) {
     }
     if (sheet.isOpen()) until = 0;
     if (action === "moveSlot" && s) {
-      if (value.stow && s.equipment === value.key) equip(s, value.key);
+      if (value.stow && (s.equipment === value.key || s.armor?.[value.key]))
+        equip(s, value.key);
       if (value.index >= 0) moveSlot(s, value.key, value.index);
     }
     if (action === "drop" && s) {
@@ -355,7 +359,7 @@ export function colonyManager(api) {
     }
     if (action === "priority" && s) s.priority[value.job] = value.level;
     if (action === "equip" && s && !equip(s, value))
-      notify("Tool missing from pack");
+      notify("Item missing from pack");
     if (action === "eat" && s) {
       const k = ["meat", "grain"].includes(value)
         ? s.inventory[value]

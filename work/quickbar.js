@@ -1,4 +1,5 @@
 import { lootArt } from "./lootArt.js";
+import { armorKeys } from "./colonySim.js";
 
 const size = 20,
   visible = 5;
@@ -9,10 +10,12 @@ export function slots(s) {
   order.length = size;
   const remaining = new Set();
   if (s.equipment) remaining.add(s.equipment);
+  for (const key of armorKeys) if (s.armor?.[key]) remaining.add(key);
   for (const [key, count] of Object.entries(s.inventory))
     if (
       count > 0 &&
-      ["axe", "hoe", "bow", "grain", "wood", "meat"].includes(key)
+      (armorKeys.includes(key) ||
+        ["axe", "hoe", "bow", "grain", "wood", "meat"].includes(key))
     )
       remaining.add(key);
 
@@ -68,6 +71,7 @@ const css = `
 #quickbar button:focus-visible { outline:2px solid #fff5a8; outline-offset:1px }
 #quickbar span { position:absolute; left:3px; top:2px }
 #quickbar b { position:absolute; right:3px; bottom:2px; color:#ffcf7a }
+#quickbar button[data-worn=true]::after { content:"✓"; position:absolute; right:2px; top:1px; color:#a1ffb4; font-size:15px }
 #quickbar canvas { width:75%; height:auto; image-rendering:pixelated; pointer-events:none; filter:drop-shadow(0 2px 1px #0a0816) }
 body:has(#quickbar:not([hidden])) #hint { display:none }
 body:has(#quickbar:not([hidden])) #npcStatus { bottom:calc(var(--edge) + 80px) }
@@ -105,7 +109,8 @@ export function createQuickbar(choose) {
     buttons.forEach((button, i) => {
       const key = order[i],
         held = key && key === s.equipment;
-      const count = key ? (s.inventory[key] || 0) + Number(held) : 0;
+      const worn = s.armor?.[key] === true;
+      const count = key ? (s.inventory[key] || 0) + Number(held || worn) : 0;
       const active =
         !!key &&
         (s.equipment
@@ -117,7 +122,8 @@ export function createQuickbar(choose) {
         if (key) button.prepend(lootArt(key));
         button.disabled = !key;
       }
-      const label = `${i + 1} · ${key ? key[0].toUpperCase() + key.slice(1) + " × " + count : "Empty slot"}${held ? " (equipped)" : ""}`;
+      if (button.dataset.worn !== String(worn)) button.dataset.worn = worn;
+      const label = `${i + 1} · ${key ? key[0].toUpperCase() + key.slice(1) + " × " + count : "Empty slot"}${held ? " (equipped)" : worn ? " (worn)" : ""}`;
       if (button.title !== label) {
         button.title = label;
         button.setAttribute("aria-label", label);

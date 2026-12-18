@@ -1,3 +1,5 @@
+import { Shield } from "lucide";
+import { armorKeys } from "./colonySim.js";
 import {
   Castle,
   Sun,
@@ -112,7 +114,11 @@ body:has(#weatherPanel:not([hidden])) #colonyUI:not(.pilot) {visibility:hidden}
 const jobs = { chop: "Chop", farm: "Farm", hunt: "Hunt", haul: "Haul" };
 const equipment = { axe: Axe, hoe: Sprout, bow: BowArrow };
 const resources = { wood: Logs, grain: Wheat, meat: Ham };
-const items = { ...equipment, ...resources };
+const items = {
+  ...equipment,
+  ...resources,
+  ...Object.fromEntries(armorKeys.map((k) => [k, Shield])),
+};
 const itemName = (key) => key[0].toUpperCase() + key.slice(1);
 const tabs = {
   People: UsersRound,

@@ -7,7 +7,6 @@ const jobs = [
   ["haul", "Hauling", "wood"],
 ];
 const modes = ["any", "work", "sleep", "free"];
-const goods = ["axe", "hoe", "bow", "wood", "grain", "meat"];
 const cap = (key) => key[0].toUpperCase() + key.slice(1);
 const css = `
 #characterSheet .cs-ledger {
@@ -33,24 +32,25 @@ const css = `
 #characterSheet .cs-ledger [data-level="3"] {color:#ffac85;background:#4e3535;border-color:#8c564d}
 #characterSheet .cs-ledger [data-level="4"] {color:#cec5eb;background:#383548;border-color:#706480}
 #characterSheet .cs-ledger [data-level="0"] {color:#aaa7b7;background:#181822;font-size:14px}
-#characterSheet .cs-ledger .cs-day tr :is(th,td):not(:first-child) {padding:4px 1px;font-size:13px}
-#characterSheet .cs-ledger .cs-day button {width:100%;padding:0;min-width:26px}
-#characterSheet .cs-ledger [data-mode="work"] {background:#79532a;color:#fff1c1}
-#characterSheet .cs-ledger [data-mode="sleep"] {background:#454b82;color:#efebff}
-#characterSheet .cs-ledger [data-mode="free"] {background:#246356;color:#c6ffda}
-#characterSheet .cs-ledger .cs-day [aria-current=true] {box-shadow:inset 0 0 0 2px #ffce72;border-color:#ffce72}
+#characterSheet .cs-ledger .cs-day tr :is(th,td):not(:first-child) {padding:0;font-size:13px;border:0}
+#characterSheet .cs-ledger .cs-day button {width:100%;padding:0;min-width:26px;min-height:38px;border:1px solid #1b1c26;border-radius:0;box-shadow:none;touch-action:none;cursor:crosshair}
+#characterSheet .cs-ledger [data-mode="work"] {background:#ad9042}
+#characterSheet .cs-ledger [data-mode="sleep"] {background:#454b9c}
+#characterSheet .cs-ledger [data-mode="free"] {background:#50ac5c}
+#characterSheet .cs-ledger [data-mode="any"] {background:#777982}
+#characterSheet .cs-ledger .cs-key button {padding:3px 14px;text-shadow:0 1px 3px black,0 1px 2px black;color:white}
+#characterSheet .cs-ledger .cs-key button[aria-pressed=true]{outline:2px solid #ffdc91;outline-offset:1px}
+#characterSheet .cs-ledger .cs-day th[aria-current=true] {background:#ffdc91;color:#211f27;text-shadow:none}
+#characterSheet .cs-ledger .cs-day button[aria-current=true] {box-shadow:inset 1px 0 #ffdc91,inset -1px 0 #ffdc91}
 #characterSheet .cs-ledger button:is(:hover,:focus-visible) {filter:brightness(1.3);border-color:#ffe7b3}
 #characterSheet .cs-ledger .cs-key {display:flex;justify-content:center;gap:6px 12px;align-items:center;flex-wrap:wrap;font-size:14px}
 #characterSheet .cs-ledger :where(.cs-key) b {padding:3px 8px;border:1px solid #656575;border-radius:2px}
-#characterSheet .cs-ledger [data-mode="any"] {background:#353745}
+
 #characterSheet .cs-ledger > small {text-align:center}
-#characterSheet .cs-ledger .cs-stock td:last-child {white-space:nowrap}
-#characterSheet .cs-ledger .cs-stock button {width:72px;margin:0 3px}
 @media(max-width:700px) {
  #characterSheet .cs-ledger {padding:5px;font-size:13px}
  #characterSheet .cs-ledger th:first-child {min-width:75px;padding-left:6px}
  #characterSheet .cs-ledger canvas {display:block;margin:auto}
- #characterSheet .cs-ledger .cs-stock button {width:auto;margin:0 1px}
 }
 `;
 
@@ -65,33 +65,38 @@ export function createFullTabs(container, dispatch) {
   let refresh;
 
   function build(tab, people) {
-    const day = tab === 2,
-      stock = tab === 4;
+    const day = tab === 2;
     const title = document.createElement("h3");
-    title.textContent = day
-      ? "Daily schedule"
-      : stock
-        ? "Shared stockpile"
-        : "Work priority";
+    title.textContent = day ? "Daily schedule" : "Work priority";
     const legend = document.createElement("div");
     legend.className = "cs-key";
     const hint = document.createElement("small");
-    if (stock) {
+    let brush;
+    if (day) {
+      for (const mode of modes) {
+        const swatch = document.createElement("button");
+        swatch.dataset.mode = mode;
+        swatch.textContent = cap(mode);
+        swatch.setAttribute("aria-pressed", false);
+        swatch.onclick = () => {
+          brush = brush === mode ? null : mode;
+          for (const b of legend.children)
+            b.setAttribute("aria-pressed", b.dataset.mode === brush);
+        };
+        legend.append(swatch);
+      }
       hint.textContent =
-        "Stand by the stockpile to transfer one item at a time. Put away a held tool before storing it.";
+        "Click to cycle or select a color and drag across hours. Click the color again to deselect. Gold marks the current hour.";
     } else {
-      legend.innerHTML = day
-        ? modes.map((m) => `<b data-mode="${m}">${cap(m)}</b>`).join("") +
-          "Gold marks the current hour."
-        : ["1 First", "2", "3", "4 Last", "Off"]
-            .map((v, i) => `<b data-level="${(i + 1) % 5}">${v}</b>`)
-            .join("");
+      legend.innerHTML = ["1 First", "2", "3", "4 Last", "Off"]
+        .map((v, i) => `<b data-level="${(i + 1) % 5}">${v}</b>`)
+        .join("");
       hint.textContent =
         "Click to cycle forward. Right-click or Shift-click to cycle backward.";
     }
     container.replaceChildren(style, title, legend, panel, hint);
     const table = document.createElement("table");
-    table.className = day ? "cs-day" : stock ? "cs-stock" : "cs-work";
+    table.className = day ? "cs-day" : "cs-work";
     table.setAttribute("aria-label", title.textContent);
     panel.replaceChildren(table);
     panel.scrollTo(0, 0);
@@ -105,35 +110,6 @@ export function createFullTabs(container, dispatch) {
       return th;
     }
     const body = table.createTBody();
-    if (stock) {
-      for (const label of ["Item", "In stock", "In pack", "Transfer"])
-        heading(header, label);
-      const entries = goods.map((key) => {
-        const row = body.insertRow();
-        heading(row, cap(key), key);
-        const amount = row.insertCell(),
-          pack = row.insertCell(),
-          actions = row.insertCell();
-        actions.innerHTML = "<button>Take</button><button>Store</button>";
-        const [take, store] = actions.children;
-        take.title = "Take " + key;
-        store.title = "Store " + key;
-        return (n, colony) => {
-          const available = colony?.stock?.[key] || 0;
-          const carried = n.sim.inventory[key] || 0;
-          amount.textContent = available;
-          pack.textContent = carried;
-          take.disabled = !available;
-          store.disabled = !carried;
-          take.onclick = () => dispatch("take", key, n.id);
-          store.onclick = () => dispatch("storeItem", key, n.id);
-        };
-      });
-      return (n, c) => {
-        legend.textContent = "Transferring with " + n.sim.name;
-        entries.forEach((update) => update(n, c));
-      };
-    }
     heading(header, "Villager");
     const columns = day
       ? Array.from({ length: 24 }, (_, i) =>
@@ -144,6 +120,18 @@ export function createFullTabs(container, dispatch) {
       const row = body.insertRow();
       row.dataset.person = id;
       const name = heading(row, "");
+      // Fill intervening hours even when a fast drag skips a cell.
+      let stroke;
+      function paint(hour) {
+        const first = Math.min(stroke.last, hour);
+        const last = Math.max(stroke.last, hour);
+        for (let h = first; h <= last; h++) {
+          if (stroke.painted.has(h)) continue;
+          stroke.painted.add(h);
+          dispatch("schedule", { hour: h, mode: stroke.mode }, id);
+        }
+        stroke.last = hour;
+      }
       const cells = columns.map((_, i) => {
         const button = document.createElement("button");
         row.insertCell().append(button);
@@ -160,7 +148,28 @@ export function createFullTabs(container, dispatch) {
             dispatch("priority", { job, level }, id);
           }
         }
-        button.onclick = (e) => cycle(e.shiftKey ? -1 : 1);
+        if (day) {
+          button.onpointerdown = (e) => {
+            if (!brush || e.button !== 0 || !e.isPrimary) return;
+            button.setPointerCapture(e.pointerId);
+            stroke = { last: i, mode: brush, painted: new Set() };
+            paint(i);
+          };
+          button.onpointermove = (e) => {
+            if (!stroke || !button.hasPointerCapture(e.pointerId)) return;
+            const hit = document.elementFromPoint(e.clientX, e.clientY);
+            if (hit?.dataset.hour !== undefined && row.contains(hit))
+              paint(Number(hit.dataset.hour));
+          };
+          button.onlostpointercapture = () => {
+            stroke = null;
+          };
+        }
+        button.onclick = (e) => {
+          if (!day || !brush) cycle(e.shiftKey ? -1 : 1);
+          else if (!e.detail)
+            dispatch("schedule", { hour: i, mode: brush }, id);
+        };
         button.oncontextmenu = (e) => {
           e.preventDefault();
           cycle(-1);
@@ -170,7 +179,6 @@ export function createFullTabs(container, dispatch) {
           if (day) {
             const mode = s.schedule?.[i] || "any";
             button.dataset.mode = mode;
-            button.textContent = cap(mode)[0];
             button.setAttribute("aria-current", i === hour);
             label = `${s.name} · ${i}:00 · ${cap(mode)}`;
           } else {
@@ -205,18 +213,14 @@ export function createFullTabs(container, dispatch) {
       lastValues = null;
     }
     // The game refreshes the sheet even when no visible cell has changed.
-    const values = JSON.stringify(
-      tab === 4
-        ? [n.id, n.sim.name, n.sim.inventory, colony?.stock]
-        : [
-            n.id,
-            tab === 2 && Math.floor((colony?.minutes ?? 0) / 60),
-            people.map(({ sim: s }) => [
-              s.name,
-              tab === 2 ? s.schedule : [s.priority, s.skills],
-            ]),
-          ],
-    );
+    const values = JSON.stringify([
+      n.id,
+      tab === 2 && Math.floor((colony?.minutes ?? 0) / 60),
+      people.map(({ sim: s }) => [
+        s.name,
+        tab === 2 ? s.schedule : [s.priority, s.skills],
+      ]),
+    ]);
     if (values === lastValues) return;
     refresh(n, colony, people);
     lastValues = values;
