@@ -1,4 +1,5 @@
 import { interactions } from "./interact.js";
+import { workWalk } from "./workWalk.js";
 import { createRoamer } from "./roam.js";
 import { pivots as human } from "./villagerRig.js";
 import { startPlayer } from "./player.js";
@@ -80,7 +81,7 @@ function puppet(kind, parts, batch) {
   };
 }
 
-function habitat(m) {
+export function habitat(m) {
   const water = new Set(
     (m.water || []).map((t) => Math.floor(t.x) + "," + Math.floor(t.z)),
   );
@@ -480,8 +481,11 @@ export function createWildlife(
     const h = a.home,
       first = !a.ready;
     if (first) {
-      a.x = a.homeX = h.x;
-      a.z = a.homeZ = h.z;
+      const pos = env.m.colony?.enabled && !h.stay && !h.f && h.sim?.position;
+      a.homeX = h.x;
+      a.homeZ = h.z;
+      a.x = Number.isFinite(pos?.x) ? pos.x : h.x;
+      a.z = Number.isFinite(pos?.z) ? pos.z : h.z;
       if (Number.isFinite(h.heading)) a.heading = h.heading;
       a.ready = true;
       a.root.scale.setScalar(a.scale);
@@ -499,6 +503,10 @@ export function createWildlife(
       a.base = ground.base;
       a.swimming = ground.water && ground.base < -0.6;
     }
+    a.work =
+      env.m.colony?.enabled && !h.stay
+        ? workWalk(a, env, a.actions, doorsChanged)
+        : null;
     a.revision = revision;
     a.roam = h.stay ? null : createRoamer(a, env, a.actions, doorsChanged);
     a.walk = null;
@@ -578,7 +586,14 @@ export function createWildlife(
         };
       });
   }
-  function draw(m, state, time) {
+  let lastColony = 0;
+  function draw(m, state, time, colony) {
+    const live = colony && m.colony?.enabled;
+    const simDt =
+      live && m.colony.speed
+        ? Math.min(0.75, Math.max(0, colony.elapsed - lastColony))
+        : 0;
+    lastColony = colony?.elapsed ?? 0;
     const { plan } = state;
     const elapsed = Math.max(0, Math.min(0.25, time - last));
     const dt = Math.min(0.085, elapsed);
@@ -630,24 +645,91 @@ export function createWildlife(
       if (!a.ready) settle(a, env, animals, a.home.x, a.home.z);
       a.show(a.ready && (!a.npc || a === player?.actor || visibleFloor(a)));
       if (!a.ready) continue;
+      if (a.npc) a.root.rotation.x = 0;
       if (a !== player?.actor) {
-        const frame = a.npc && !a.home.stay ? a.roam?.(dt, animals) : null;
-        if (frame) animateFrame(a, frame, dt);
-        else if (a.npc && a.home.stay) {
-          if (a.actions.nav.seat) seatedPose(a, t, 1);
-          else controlledPose(a, t, dt, 0, 0, 0, { swim: a.swimming ? 1 : 0 });
-        } else if (a.npc) {
-          const substeps = Math.max(1, Math.ceil(elapsed / 0.05));
-          for (let i = 0; i < substeps; i++)
-            villagerPose(
-              a,
-              time - ((substeps - i - 1) * elapsed) / substeps,
-              elapsed / substeps,
-              env,
-              animals,
-            );
-        } else if (a.bird) birdPose(a, t, dt, env);
-        else harePose(a, t, dt, env, animals);
+        if (
+          live &&
+          a.npc &&
+          !a.home.stay &&
+          a.work &&
+          !a.actions.nav.floor &&
+          !a.actions.nav.route
+        ) {
+          const goal = colony.ctx.goals.get(a.home.id);
+          if (goal) a.walk = null;
+          const steps = Math.max(1, Math.ceil(simDt / 0.06));
+          for (let i = 0; i < steps; i++) {
+            const delta = simDt / steps;
+            const frame = a.work(delta, animals, goal, colony.blocked);
+            if (frame) {
+              const task = frame.working?.action;
+              const swing = ["plant", "harvest", "chop", "hunt"].includes(task)
+                ? (colony.elapsed * 1.4) % 1
+                : 0;
+              animateFrame(a, frame, delta, { swing });
+              if (task === "rest" || task === "eat") {
+                const seat = a.actions.targets.find(
+                  (q) =>
+                    q.x === goal.x &&
+                    q.z === goal.z &&
+                    q.f === 0 &&
+                    a.actions.nav.isSeat(q.type),
+                );
+                if (seat) {
+                  const facing =
+                    (-((seat.local.r || 0) + (seat.b?.diagonal ? 0.5 : 0)) *
+                      Math.PI) /
+                    2;
+                  if (task === "rest" && seat.type === "bed") {
+                    a.root.rotation.order = "YXZ";
+                    a.root.rotation.set(-Math.PI / 2, facing, 0);
+                    a.root.position.set(
+                      seat.x + 0.8 * Math.sin(facing),
+                      seat.base + 0.92,
+                      seat.z + 0.8 * Math.cos(facing),
+                    );
+                  } else {
+                    seatedPose(
+                      {
+                        ...a,
+                        x: seat.x,
+                        z: seat.z,
+                        base: seat.base + (seat.type === "sofa" ? 0.65 : 0.5),
+                        heading: facing,
+                      },
+                      colony.elapsed,
+                      1,
+                    );
+                  }
+                }
+              }
+            } else if (!a.actions.inside(a.x, a.z) && env.clear(a.x, a.z, 0.39))
+              villagerPose(a, colony.elapsed, delta, env, animals);
+            else controlledPose(a, colony.elapsed, delta, 0, 0, 0);
+          }
+        } else {
+          const frame =
+            a.npc && !a.home.stay
+              ? a.roam?.(live ? Math.min(0.085, simDt) : dt, animals)
+              : null;
+          if (frame) animateFrame(a, frame, dt);
+          else if (a.npc && a.home.stay) {
+            if (a.actions.nav.seat) seatedPose(a, t, 1);
+            else
+              controlledPose(a, t, dt, 0, 0, 0, { swim: a.swimming ? 1 : 0 });
+          } else if (a.npc) {
+            const substeps = Math.max(1, Math.ceil(elapsed / 0.05));
+            for (let i = 0; i < substeps; i++)
+              villagerPose(
+                a,
+                time - ((substeps - i - 1) * elapsed) / substeps,
+                elapsed / substeps,
+                env,
+                animals,
+              );
+          } else if (a.bird) birdPose(a, t, dt, env);
+          else harePose(a, t, dt, env, animals);
+        }
       }
       a.pose();
       const pos = a.root.position,

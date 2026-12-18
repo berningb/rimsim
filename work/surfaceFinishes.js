@@ -49,7 +49,8 @@ export function surfacePaint(b, f, kind) {
   const roof = kind === "roof",
     colors = b[kind + "Cells"];
   const plain = colors ? roofCells(b, f, colors) : undefined;
-  if (!b[kind + "Texture"] && !b[kind + "Finishes"]) return plain;
+  if (!b[kind + "Texture"] && !b[kind + "Finishes"] && !(roof && plain))
+    return plain;
   const source = roof
     ? f === b.floors
       ? parts(b, f - 1)
@@ -68,21 +69,22 @@ export function surfacePaint(b, f, kind) {
         cell.texture = texture;
         cell.color =
           roof && texture <= 9 ? (b.roofColor ?? entry[1]) : entry[1];
-        if (roof && !terrace) {
-          for (let dx = -1; dx <= 1; dx++)
-            for (let dz = -1; dz <= 1; dz++) {
-              const k = x + dx + ":" + (z + dz);
-              if (dx && dz && border.has(k)) continue;
-              border.set(k, { ...cell, x: x + dx, z: z + dz });
-            }
-        }
+      }
+      const tint = colors?.[[f, ...local(b, x, z)].join(":")];
+      if (tint != null) cell.color = tint;
+      // Extend the final color and finish into the overhang only. An
+      // unpainted edge also owns its eave, ahead of diagonal neighbors.
+      if (roof && !terrace) {
+        for (let dx = -1; dx <= 1; dx++)
+          for (let dz = -1; dz <= 1; dz++) {
+            if (!dx && !dz) continue;
+            const k = x + dx + ":" + (z + dz);
+            if (dx && dz && border.has(k)) continue;
+            border.set(k, { ...cell, x: x + dx, z: z + dz });
+          }
       }
       grid.set(key, cell);
     });
-  }
-  for (const t of plain || []) {
-    const key = t.x + ":" + t.z;
-    grid.set(key, { ...grid.get(key), ...t });
   }
   for (const [key, cell] of border) if (!grid.has(key)) grid.set(key, cell);
   const result = Array.from(grid.values()).filter((t) => t.color != null);

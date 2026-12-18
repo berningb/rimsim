@@ -6,12 +6,12 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // Search only when choosing a destination. Player physics remains authoritative
 // between waypoints, including when a door closes or someone blocks the way.
-function path(start, end, free) {
+export function path(start, end, free, arrived, limit = 240) {
   const queue = [{ x: start.x, z: start.z, i: 0, j: 0, cost: 0 }],
     seen = new Set(["0,0"]);
-  for (let n = 0; queue.length && n < 240; n++) {
+  for (let n = 0; queue.length && n < limit; n++) {
     const p = queue.pop();
-    if (distance(p, end) < 0.52) {
+    if (arrived ? arrived(p) : distance(p, end) < 0.52) {
       const result = [end];
       for (let q = p; q.prev; q = q.prev) result.push(q);
       return result;

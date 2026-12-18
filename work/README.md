@@ -1,4 +1,12 @@
 # Hearth
+
+## Colony mode
+
+Choose Colony and Start colony while looking at clear ground. This adds villagers up to five and rabbits up to three where space permits. The shared crate starts with eight grain. Use Work to mark trees or rabbits and drag Plant over clear tiles. A worker sows each plot, harvests after 45 simulation seconds, hauls the grain and replants. Adjust job priorities from 1 (first) to 4 (last), or Off. Use Stores to move the stockpile or suspend the colony.
+
+People shows needs, skills and active tasks. Give workers ground-floor beds and chairs with a clear entrance. They eat carried or stored food and rest in place if no bed is available. In direct control, press I for Pack, 1/2/3 to equip axe, hoe or bow, and E for nearby jobs. K holds position until Resume work. Pack contents, equipment and jobs are stored per villager in the map.
+
+With the roof brush active, Shift-click paints a complete roof section through the eaves.
 Open the standalone Hearth.html in a desktop browser with WebGL 2. Maps autosave in browser storage. Export to JSON for a portable copy. Use the map menu to open files or start a new town.
 
 ## Pix wall textures

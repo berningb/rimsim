@@ -113,7 +113,15 @@ export function interactions(m, doors, items, panes, baseY, dusk) {
       o.type === "fortgate"
         ? abs(o.w > o.d ? x - o.x : z - o.z) < 0.68
         : o.type === "wall" && o.fitting === "door" && open(o.id),
-    canWalkBuilding(b, x, z, r, f = nav.floor, landing = false) {
+    canWalkBuilding(
+      b,
+      x,
+      z,
+      r,
+      f = nav.floor,
+      landing = false,
+      planning = false,
+    ) {
       const entry = floors[f].get(b.id),
         p = toLocal(b, { x, z });
       if (!entry) return true;
@@ -123,12 +131,19 @@ export function interactions(m, doors, items, panes, baseY, dusk) {
         if (abs(p[e.normal] - e.at) > r + 0.1 || u < e.min - r || u > e.max + r)
           continue;
         if (
-          !e.holes.some((o) => (o.b || open(o.id)) && abs(u - o[e.axis]) < 0.42)
+          !e.holes.some(
+            (o) => (planning || o.b || open(o.id)) && abs(u - o[e.axis]) < 0.42,
+          )
         )
           return false;
       }
       for (const { v, w, d } of entry.props) {
-        if (v.type === "wall" && v.fitting === "door" && open(v.id)) continue;
+        if (
+          v.type === "wall" &&
+          v.fitting === "door" &&
+          (planning || open(v.id))
+        )
+          continue;
         if (
           abs(p.x - v.x) < w * 0.42 + 0.18 &&
           abs(p.z - v.z) < d * 0.42 + 0.18

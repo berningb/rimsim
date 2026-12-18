@@ -5,7 +5,8 @@ import rockKit from "./rocks.glb";
 import villagerKit from "./villager.glb";
 import hawkKit from "./hawk.glb";
 import fauna from "./wildlife.glb";
-import { createWildlife, canSpawn } from "./wildlife.js";
+import { colonyManager } from "./colony.js";
+import { createWildlife, canSpawn, habitat } from "./wildlife.js";
 import { installWeather } from "./weather.js";
 import { weatherMaterial } from "./climate.js";
 import {
@@ -2005,6 +2006,7 @@ function renderBuilding(b, hasStove = false) {
       model("chimney", X, anchor, Z, r);
     }
     if (!isFort(type) && W > 5) {
+      activeRoofTint = undefined;
       [X, Z] = local(0.35, D * 0.29);
       model("dormer", X, y + 0.48, Z, r);
     }
@@ -2303,6 +2305,7 @@ function render() {
     (o) => !o.b || baseY(get(o.a)) === baseY(get(o.b)),
   );
   props();
+  colony?.furnishings();
   paintedProps.clear();
   for (const o of openings) {
     const color = get(o.a)?.doorColors?.[o.key];
@@ -5386,6 +5389,7 @@ function enterNpc(id) {
 
   render();
   actions.registerWindows();
+  colony?.refresh();
   pilot.frame = requestAnimationFrame(playFrame);
 }
 function npcActions() {
@@ -5397,6 +5401,13 @@ function npcActions() {
     baseY,
     duskButton.getAttribute("aria-pressed") === "true",
   );
+}
+function npcPrompt(p) {
+  const q = p.actions.nearby(p.actor);
+  if (q && ["stand", "ladder", "door"].includes(q.type)) return q;
+  const label = colony?.manual();
+  if(label==="Rest" && q?.type==="bed")return q;
+  return label ? { label, job: true } : q;
 }
 function playFrame(now) {
   if (!pilot) return;
@@ -5445,7 +5456,7 @@ function playFrame(now) {
   p.facing = facing;
   p.inside = inside;
   if (changed) el("pilotHud").dataset.inside = inside || "";
-  const near = a.wet ? null : p.actions.nearby(p.actor);
+  const near = a.wet ? null : npcPrompt(p);
   const prompt = el("interactHint"),
     bar = el("swimHud");
   prompt.hidden = !near;
@@ -5494,7 +5505,11 @@ function leaveNpc() {
   ({ cx, cz, yaw, pitch, zoom, plan, level } = original);
   $("select[aria-label='Visible floor']").value = level;
   sel = plan ? null : id;
-  if (npc) Object.assign(npc, landing);
+  colony?.refresh();
+  if (npc) {
+    Object.assign(npc, landing);
+    if (npc.sim) delete npc.sim.position;
+  }
   if (state() !== before) save(before, false);
   else render();
 }
@@ -5515,13 +5530,16 @@ for (const event of ["keydown", "keyup"])
         pilot.keys.delete(e.code);
         return;
       }
+      if (colony?.keyboard(e)) return;
       if (!e.repeat && (e.code === "KeyK" || e.key === "Escape"))
         return leaveNpc();
       if (
         !e.repeat &&
         e.code === "KeyE" &&
         !pilot.wet &&
-        pilot.actions.use(pilot.actor, e.shiftKey)
+        (npcPrompt(pilot)?.job
+          ? colony.manual(true)
+          : pilot.actions.use(pilot.actor, e.shiftKey))
       )
         render();
       if (!e.repeat && e.code === "KeyP") cyclePixels();
@@ -5541,7 +5559,7 @@ for (const event of [
   window.addEventListener(
     event,
     (e) => {
-      if (!pilot || e.target.closest?.("#pilotHud")) return;
+      if (!pilot || e.target.closest?.("#pilotHud,#colonyUI")) return;
       e.stopImmediatePropagation();
       e.preventDefault();
       if (event === "wheel")
@@ -5605,7 +5623,7 @@ function refreshCreatures() {
   const field = list.dataset.field,
     npc = field === "npcs",
     entries = m[field] || [],
-    key = JSON.stringify(entries);
+    key = JSON.stringify(entries.map(({ id, x, z, type }) => [id, x, z, type]));
   if (list.dataset.key === key) return;
   list.dataset.key = key;
   list.replaceChildren();
@@ -6551,6 +6569,13 @@ document.addEventListener("visibilitychange", stopPan);
 window.onkeydown = (e) => {
   if (el("maps").open || pilot) return;
   if (
+    !e.target.matches("input,textarea,select,[contenteditable]") &&
+    colony?.keyboard(e)
+  ) {
+    e.preventDefault();
+    return;
+  }
+  if (
     e.code === "KeyP" &&
     !e.repeat &&
     !e.metaKey &&
@@ -7056,12 +7081,14 @@ function brushTarget(e, target, modifiers = e, hit = pick(e)) {
     if (!roofRect(area, point)) return;
     const x = brushSpan(area.x - area.w / 2, area.w, point.x);
     const z = brushSpan(area.z - area.d / 2, area.d, point.z);
-    const t = {
-      x: x.start + x.width / 2,
-      z: z.start + z.width / 2,
-      w: x.width,
-      d: z.width,
-    };
+    const t = modifiers.shiftKey
+      ? area
+      : {
+          x: x.start + x.width / 2,
+          z: z.start + z.width / 2,
+          w: x.width,
+          d: z.width,
+        };
     return {
       hit,
       cover: { ...pickedCover, t },
@@ -7312,6 +7339,39 @@ $("[type=file]").onchange = async (e) => {
           v.npcs.length + (v.creatures?.length || 0))
     )
       throw Error();
+    if (v.colony) {
+      const c = v.colony;
+      const point = (p) => Number.isFinite(p?.x) && Number.isFinite(p?.z);
+      const bag = (o) =>
+        ["grain", "wood", "meat"].every(
+          (k) => Number.isSafeInteger(o?.[k]) && o[k] >= 0,
+        );
+      if (
+        ![0, 1, 2, 3].includes(c.speed) ||
+        !Number.isFinite(c.minutes) ||
+        !bag(c.stock) ||
+        !point(c.store) ||
+        !Array.isArray(c.plots) ||
+        !c.plots.every(
+          (p) =>
+            point(p) && Number.isFinite(p.growth) && typeof p.id === "string",
+        ) ||
+        ![c.hunt, c.chop].every(
+          (a) => Array.isArray(a) && a.every((id) => typeof id === "string"),
+        ) ||
+        !Array.isArray(v.npcs) ||
+        !v.npcs.every(
+          ({ sim: s }) =>
+            !s ||
+            (bag(s.inventory) &&
+              s.skills &&
+              s.priority &&
+              Number.isFinite(s.hunger) &&
+              Number.isFinite(s.energy)),
+        )
+      )
+        throw Error();
+    }
     if (
       v.sand &&
       (!Array.isArray(v.sand) ||
@@ -8057,10 +8117,10 @@ function tab(k) {
     $("footer").textContent = "Drag a tower or paint palisades";
   el("library").scrollTop = 0;
 }
-let wildlife;
+let wildlife, colony;
 const syncWeather = installWeather({
   wildlife: (state, time) => {
-    wildlife?.draw(m, state, time);
+    wildlife?.draw(m, state, time, colony);
     updateMarker();
   },
   canvas,
@@ -8185,6 +8245,52 @@ Promise.all(
   $("#library header").prepend(backPaper);
   tab("Buildings");
 
+  const mount = document.createElement("button");
+  el("actions").prepend(mount);
+  colony = colonyManager({
+    mount,
+    canvas,
+    world,
+    uid,
+    render,
+    draw,
+    project,
+    icon,
+    save,
+    state,
+    storageKey: key,
+    view: () => ({
+      m,
+      pilot,
+      wildlife,
+      cx,
+      cz,
+      plan,
+      busy: !!(
+        drag ||
+        sectionEdit ||
+        preview ||
+        el("maps").open ||
+        $("dialog").open
+      ),
+    }),
+    actions: npcActions,
+    selected: () => selectedNpc()?.id,
+    enter: enterNpc,
+    leave: leaveNpc,
+    habitat: () => habitat(m),
+    ground: terrainPoint,
+    pick,
+    msg,
+    reset: () => {
+      cancel();
+      terrain.close();
+      brush.close();
+      if (plan) togglePlan();
+      setMode(0);
+      wildlife.invalidateRoutes();
+    },
+  });
   updateGrass = scatter(world, models.sedge);
   meadow();
   window.onresize = () => {
