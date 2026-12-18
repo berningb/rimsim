@@ -83,6 +83,7 @@ export function scatter(scene, blades) {
     } else occupied.set(terrain);
     for (const b of m.b) for (const t of parts(b, 0)) block(t.x, t.z, t.w, t.d);
     for (const t of m.sand || []) block(t.x, t.z, 1, 1);
+    for (const t of m.drops || []) block(t.x, t.z, 1, 1);
     for (const t of m.water || []) block(t.x, t.z, 1, 1);
     for (const t of m.p)
       if (!t.parent) {

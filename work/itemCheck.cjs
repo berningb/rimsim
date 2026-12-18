@@ -51,8 +51,35 @@ const { chromium } = require("playwright"),
     await click("NPC");
     await p.locator("#creatureList button").first().click();
     await p.keyboard.press("Tab");
-    await p.waitForSelector('[data-do="equip:bow"]');
-    assert.equal(await p.locator('[data-do="equip:bow"]').isDisabled(), true);
+    await p.waitForSelector('#characterSheet [data-do="equip:bow"]');
+    assert.equal(
+      await p.locator('#characterSheet [data-do="equip:bow"]').isDisabled(),
+      true,
+    );
+    const sheet = p.locator("#characterSheet");
+    const drag = async (from, to) => {
+      const source = sheet.locator(from);
+      const a = await source.boundingBox();
+      const b = to
+        ? await sheet.locator(to).first().boundingBox()
+        : { x: 18, y: 415, width: 0, height: 0 };
+      await p.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+      await p.mouse.up();
+    };
+    await sheet.screenshot({ path: "sheet-test.png" });
+    await drag(".cs-held", ".cs-pack");
+    assert.equal((await data()).npcs[0].sim.equipment, null);
+    await drag(".cs-pack [data-key=axe]", ".cs-held");
+    assert.equal((await data()).npcs[0].sim.equipment, "axe");
+    await sheet.locator("[data-tab='1']").click();
+    await sheet.locator("[data-tab='2']").click();
+    await sheet.locator("[data-hour='8']").click();
+    assert.notEqual((await data()).npcs[0].sim.schedule[8], "any");
+    await sheet.locator("[data-tab='3']").click();
+    await sheet.locator("[data-job='farm']").click();
+    assert.notEqual((await data()).npcs[0].sim.priority.farm, 3);
     await p.keyboard.press("Tab");
     await click("Control villager");
     await p.waitForTimeout(400);
@@ -61,7 +88,7 @@ const { chromium } = require("playwright"),
     await p.waitForTimeout(400);
     assert.equal((await data()).drops.length, 0);
     await p.keyboard.press("Tab");
-    await p.locator('[data-do="equip:bow"]').click();
+    await p.locator('#characterSheet [data-do="equip:bow"]').click();
     assert.equal((await data()).npcs[0].sim.inventory.axe, 1);
     await p.keyboard.press("Tab");
     await p.waitForTimeout(350);
@@ -78,7 +105,45 @@ const { chromium } = require("playwright"),
     assert.equal(m.npcs[0].sim.inventory.wood, 4);
     assert.equal(m.p.length, 0);
     assert.equal(m.npcs[0].sim.inventory.bow, 1);
+    await p.keyboard.press("Tab");
+    await sheet.screenshot({ path: "samplePack.png" });
+    await drag(".cs-pack [data-key=bow]", ".cs-portrait");
+    assert.equal((await data()).npcs[0].sim.equipment, "bow");
+    await drag(".cs-held", null);
+    assert.equal((await data()).npcs[0].sim.equipment, null);
+    await drag(".cs-pack [data-key=wood]", null);
+    const final = await data();
+    assert.equal(final.npcs[0].sim.inventory.wood, 3);
+    assert.deepEqual(
+      final.drops.map((d) => d.key),
+      ["bow", "wood"],
+    );
+    await p.keyboard.press("Escape");
+    assert.ok(await p.locator("#pilotHud").isVisible());
+    await p.screenshot({
+      path: "pickup3d.png",
+      clip: { x: 492, y: 295, width: 490, height: 340 },
+    });
+    await p.reload();
+    await p.waitForSelector("#tiles button");
+    const reloaded = await data();
+    assert.deepEqual(reloaded.drops, final.drops);
+    assert.deepEqual(
+      reloaded.npcs[0].sim.inventory,
+      final.npcs[0].sim.inventory,
+    );
+    assert.equal(
+      reloaded.npcs[0].sim.schedule[8],
+      final.npcs[0].sim.schedule[8],
+    );
+    assert.equal(
+      reloaded.npcs[0].sim.priority.farm,
+      final.npcs[0].sim.priority.farm,
+    );
     assert.equal(errors.length, 0);
+    console.log(
+      "PASS pack drag, tabs, priorities, pickup, equipment, drops and reload",
+    );
   } finally {
     await b.close();
   }

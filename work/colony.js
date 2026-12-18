@@ -1,3 +1,4 @@
+import { createCharacterSheet } from "./characterSheet.js";
 import { createColonyUI } from "./colonyUI.js";
 import { createFields } from "./fields.js";
 import {
@@ -8,6 +9,7 @@ import {
   moveItem,
   equip,
   advanceChop,
+  dropItem,
 } from "./colonySim.js";
 import { elevation } from "./terrainEdit.js";
 import { waterCell } from "./waterBrush.js";
@@ -76,7 +78,7 @@ export function colonyManager(api) {
       lastSave = performance.now();
     } catch {
       lastSave = performance.now();
-      notify("Storage full · export your map");
+      notify("Storage full Â· export your map");
     }
   }
   function context() {
@@ -135,10 +137,21 @@ export function colonyManager(api) {
       );
     syncFields(m, list);
   }
+  let sheetOwner;
+  const sheet = createCharacterSheet(dispatch, icon);
   function refresh() {
     const { m, pilot } = view();
     const n = pilot && m.npcs?.find((n) => n.id === pilot.id);
     if (n) initPerson(m, n);
+    if (sheet.isOpen()) {
+      if (!m.npcs?.includes(sheetOwner)) sheet.close();
+      else
+        sheet.update(
+          sheetOwner,
+          m.colony,
+          performance.now() < until ? notice : "",
+        );
+    }
     ui(m, {
       controlled: pilot?.id ?? null,
       tool,
@@ -209,20 +222,28 @@ export function colonyManager(api) {
     marks();
     refresh();
   }
-  function inventory(id, forceOpen = false) {
+  function inventory(id) {
     const { m } = view();
     const n = m.npcs?.find((n) => n.id === id);
     if (!n) return false;
     initPerson(m, n);
+    api.beforeSheet();
+    sheetOwner = n;
+    until = 0;
+    sheet.show(n);
     refresh();
-    ui.inventory(id, forceOpen);
     return true;
   }
   function dispatch(action, value, id) {
     const { m, pilot } = view(),
       c = m.colony;
     if (action === "start") return start();
-    if (!c?.enabled && !["equip", "eat"].includes(action)) return;
+    if (action === "pack") return inventory(id);
+    if (
+      !c?.enabled &&
+      !["equip", "eat", "schedule", "priority", "drop"].includes(action)
+    )
+      return;
     const n = m.npcs.find((v) => v.id === id),
       s = n?.sim;
     if (action === "stop") {
@@ -254,11 +275,37 @@ export function colonyManager(api) {
       }
       save(before, false);
     }
+    if (sheet.isOpen()) until = 0;
+    if (action === "drop" && s) {
+      context();
+      if (dropItem(m, n, ctx, value, uid(), api.clearDrop)) {
+        render();
+        notify("Dropped " + value.key + " nearby");
+      } else notify("Move to open ground to drop an item");
+    }
+    if (
+      action === "schedule" &&
+      s &&
+      Number.isInteger(value.hour) &&
+      value.hour >= 0 &&
+      value.hour < 24 &&
+      ["any", "work", "free", "sleep"].includes(value.mode)
+    ) {
+      s.schedule[value.hour] = value.mode;
+    }
     if (action === "priority" && s) s.priority[value.job] = value.level;
     if (action === "equip" && s && !equip(s, value))
       notify("Tool missing from pack");
     if (action === "eat" && s) {
-      const k = s.inventory.meat ? "meat" : s.inventory.grain ? "grain" : null;
+      const k = ["meat", "grain"].includes(value)
+        ? s.inventory[value]
+          ? value
+          : null
+        : s.inventory.meat
+          ? "meat"
+          : s.inventory.grain
+            ? "grain"
+            : null;
       if (!k) notify("No food in this pack");
       else if (s.hunger >= 100) notify("Already full");
       else {
@@ -518,10 +565,16 @@ export function colonyManager(api) {
   }
   setInterval(tick, 125);
   window.addEventListener("pagehide", () => {
-    if (view().m.colony?.enabled && !view().busy) persist();
+    if (view().m.colony?.enabled && (!view().busy || sheet.isOpen())) persist();
   });
   return {
     inventory,
+    get sheetOpen() {
+      return sheet.isOpen();
+    },
+    closeSheet() {
+      sheet.close();
+    },
     keyboard,
     manual,
     furnishings,

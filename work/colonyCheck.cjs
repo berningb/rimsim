@@ -51,7 +51,7 @@ const { chromium } = require("playwright"),
     );
     const click = (s) =>
         p
-          .locator('[data-do="' + s + '"]')
+          .locator('#colonyUI [data-do="' + s + '"]')
           .first()
           .click(),
       data = () =>
@@ -93,6 +93,9 @@ const { chromium } = require("playwright"),
     await p.keyboard.press("i");
     await p.waitForTimeout(340);
     await p.screenshot({ path: "packTest.png" });
+    await p.locator("#characterSheet [data-tab='4']").click();
+    assert.ok(await p.locator("#characterSheet .cs-stock").isVisible());
+    await p.locator("#characterSheet [data-tab='0']").click();
     await p.keyboard.press("1");
     await p.keyboard.press("k");
     await p.waitForTimeout(400);

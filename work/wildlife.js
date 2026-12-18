@@ -432,8 +432,8 @@ export function createWildlife(
   world.add(batch);
   function thumbnail(type) {
     const group = new T.Group();
-    for (const { kind, node, color } of pieces) {
-      if (kind !== type) continue;
+    for (const { kind, node, color, key } of pieces) {
+      if (kind !== type || key === 'axe') continue;
       const mesh = node.clone();
       mesh.material = new T.MeshStandardMaterial({
         color,

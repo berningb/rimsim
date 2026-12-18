@@ -152,7 +152,6 @@ export function createColonyUI(mount, dispatch, icon) {
 
   let open = false,
     mini = false,
-    pack = false,
     page = "People",
     selected = null;
   let colony,
@@ -423,24 +422,9 @@ export function createColonyUI(mount, dispatch, icon) {
 
   function contents() {
     const news = `<div class="news" role="status">${esc(notice || "")}</div>`;
-    if (!active() && pilot == null && pack && current())
-      return (
-        bar(icon(Backpack) + "Inventory") +
-        news +
-        '<div class="body">' +
-        picker() +
-        inventory(current().sim) +
-        "</div>"
-      );
     if (pilot != null) {
       const sim = current().sim;
-      return pack
-        ? bar(icon(Backpack) + esc(sim.name) + " · Inventory") +
-            news +
-            '<div class="body">' +
-            inventory(sim) +
-            "</div>"
-        : '<div class="compact">' + needs(sim) + tools(sim, true) + "</div>";
+      return '<div class="compact">' + needs(sim) + tools(sim, true) + "</div>";
     }
     if (!active())
       return (
@@ -524,7 +508,6 @@ export function createColonyUI(mount, dispatch, icon) {
     refreshChildren(panel, template.content);
   }
   function hide() {
-    pack = false;
     if (pilot == null) {
       open = false;
       mini = false;
@@ -553,9 +536,6 @@ export function createColonyUI(mount, dispatch, icon) {
         return hide();
       case "fold":
         mini = !mini;
-        break;
-      case "pack":
-        pack = !pack;
         break;
       case "person":
         selected = people[value].id;
@@ -598,25 +578,10 @@ export function createColonyUI(mount, dispatch, icon) {
   function sync(m, state = {}) {
     colony = m.colony;
     people = (m.npcs ?? []).filter((p) => p.sim);
-    if (pilot !== state.controlled) pack = false;
     pilot = state.controlled;
     tool = state.tool;
     notice = state.notice;
     draw();
   }
-  sync.inventory = (id, forceOpen = false) => {
-    const same = current()?.id === id;
-    selected = id;
-    if (pilot != null) pack = !pack;
-    else {
-      open =
-        forceOpen ||
-        !(same && open && !mini && (active() ? page === "Pack" : pack));
-      pack = !active() && open;
-      mini = false;
-      page = "Pack";
-    }
-    draw();
-  };
   return sync;
 }

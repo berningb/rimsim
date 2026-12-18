@@ -1,3 +1,5 @@
+import { preparePortraits } from "./portrait.js";
+import { loadGroundItems } from "./groundItems.js";
 import axeKit from "./axe.glb";
 import { Backpack } from "lucide";
 import { lootArt } from "./lootArt.js";
@@ -5570,6 +5572,31 @@ for (const event of ["keydown", "keyup"])
   window.addEventListener(
     event,
     (e) => {
+      if (colony?.sheetOpen) {
+        if (
+          event === "keydown" &&
+          !e.altKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.shiftKey
+        ) {
+          if (
+            ["Tab", "Escape", "KeyI"].includes(e.code) ||
+            (pilot && e.code === "KeyK")
+          ) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (!e.repeat) {
+              colony.closeSheet();
+              if (e.code === "KeyK") leaveNpc();
+            }
+            return;
+          }
+          if (pilot && /^Digit[123]$/.test(e.code)) colony.keyboard(e);
+        }
+        e.stopImmediatePropagation();
+        return;
+      }
       if (!pilot) return;
       if (e.metaKey || e.ctrlKey || /^F\d+$/.test(e.key)) {
         pilot.keys.delete(e.code);
@@ -5611,7 +5638,12 @@ for (const event of [
   window.addEventListener(
     event,
     (e) => {
-      if (!pilot || e.target.closest?.("#pilotHud,#colonyUI")) return;
+      if (
+        !pilot ||
+        colony?.sheetOpen ||
+        e.target.closest?.("#pilotHud,#colonyUI")
+      )
+        return;
       e.stopImmediatePropagation();
       e.preventDefault();
       if (event === "wheel")
@@ -8150,28 +8182,29 @@ function thumb(t) {
   return url;
 }
 let thumbs = {};
-const dropMaterials = new Map(),
-  looseItems = new T.Group();
+const looseItems = new T.Group();
 world.add(looseItems);
-let itemGround;
+let itemGround, makeItem;
+const groundModels = new Map();
 function renderDrops() {
   itemGround = null;
-  looseItems.clear();
-  for (const { x, z, key } of m.drops || []) {
+  const remaining = new Set(groundModels.keys());
+  for (const { id, x, z, key } of m.drops || []) {
     if (!groups.Items.includes(key)) continue;
-    if (!dropMaterials.has(key)) {
-      const map = new T.CanvasTexture(lootArt(key));
-      map.colorSpace = T.SRGBColorSpace;
-      map.magFilter = T.NearestFilter;
-      dropMaterials.set(
-        key,
-        new T.SpriteMaterial({ map, alphaTest: 0.3, toneMapped: false }),
-      );
+    let item = groundModels.get(id);
+    if (item?.userData.dropKey !== key) {
+      if (item) looseItems.remove(item);
+      item = makeItem(key);
+      item.userData.dropKey = key;
+      looseItems.add(item);
+      groundModels.set(id, item);
     }
-    const sprite = new T.Sprite(dropMaterials.get(key));
-    sprite.position.set(x, elevation(m, x, z) + 0.39, z);
-    sprite.scale.set(0.83, 0.83, 1);
-    looseItems.add(sprite);
+    remaining.delete(id);
+    item.position.set(x, elevation(m, x, z) + 0.045, z);
+  }
+  for (const id of remaining) {
+    looseItems.remove(groundModels.get(id));
+    groundModels.delete(id);
   }
 }
 function clearDrop(x, z) {
@@ -8306,6 +8339,7 @@ pixelSelect.onchange = () => {
 };
 const loader = new GLTFLoader();
 const faunaReady = loader.loadAsync(fauna);
+const groundReady = loadGroundItems(loader);
 Promise.all(
   [
     kit,
@@ -8376,6 +8410,8 @@ Promise.all(
     btn($("nav"), null, k, () => tab(k), k);
     if (k !== "Items") for (let t of groups[k]) thumbs[t] = thumb(t);
   }
+  makeItem = await groundReady;
+  preparePortraits(renderer, wildlife, makeItem);
   preview = false;
   renderer.shadowMap.enabled = true;
   btn(
@@ -8396,6 +8432,18 @@ Promise.all(
   const mount = document.createElement("button");
   el("actions").prepend(mount);
   colony = colonyManager({
+    clearDrop,
+    beforeSheet() {
+      stopPan();
+      stopWheel();
+      setAlt(false);
+      if (pilot) {
+        pilot.keys.clear();
+        pilot.guard = false;
+        pilot.ride = null;
+        pilot.jump = false;
+      }
+    },
     onFell,
     mount,
     canvas,
@@ -8416,6 +8464,7 @@ Promise.all(
       cz,
       plan,
       busy: !!(
+        colony?.sheetOpen ||
         drag ||
         sectionEdit ||
         preview ||

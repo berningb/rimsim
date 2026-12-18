@@ -17,6 +17,57 @@ const tools = { chop: "axe", farm: "hoe", hunt: "bow" };
 const gear = Object.values(tools);
 const items = [...gear, "wood", "grain", "meat"];
 
+export function dropItem(m, n, ctx, { key, held }, id, clear) {
+  const s = n?.sim;
+  if (
+    !s ||
+    !items.includes(key) ||
+    id == null ||
+    m.drops?.some((d) => d.id === id)
+  )
+    return false;
+  if (
+    held
+      ? !gear.includes(key) || s.equipment !== key
+      : !Number.isSafeInteger(s.inventory[key]) || s.inventory[key] < 1
+  )
+    return false;
+  const pos = ctx.positions.get(n.id) ?? n;
+  if (
+    pos.inside ||
+    pos.f ||
+    pos.parent ||
+    !Number.isFinite(pos.x) ||
+    !Number.isFinite(pos.z)
+  )
+    return false;
+  let spot;
+  // Keep the pickup visible beside the villager. Use their tile only as a fallback.
+  let nearest = Infinity;
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      const x = Math.floor(pos.x) + dx + 0.5;
+      const z = Math.floor(pos.z) + dz + 0.5;
+      const d = Math.hypot(x - pos.x, z - pos.z);
+      const score = d < 0.65 ? d + 2 : d;
+      if (
+        d > 1.45 ||
+        score >= nearest ||
+        m.drops?.some((item) => item.x === x && item.z === z) ||
+        !clear(x, z)
+      )
+        continue;
+      nearest = score;
+      spot = { id, key, x, z };
+    }
+  }
+  if (!spot) return false;
+  (m.drops ??= []).push(spot);
+  if (held) s.equipment = null;
+  else s.inventory[key]--;
+  return true;
+}
+
 export function moveItem(from, to, key) {
   if (
     !items.includes(key) ||
@@ -92,6 +143,8 @@ export function initPerson(m, n) {
     };
   }
   const s = n.sim;
+  if (!Array.isArray(s.schedule) || s.schedule.length !== 24)
+    s.schedule = Array(24).fill("any");
   migrate((s.inventory ??= supplies()));
   if (!gear.includes(s.equipment)) s.equipment = null;
   return s;
@@ -169,7 +222,9 @@ function choose(c, n, ctx, list, reserved, manual) {
   }
   if (manual && c.store && load)
     offer({ action: "haul", skill: "haul", at: c.store }, 1);
-  if (s.hunger < (manual ? 80 : 30)) {
+  const routine = manual ? "any" : s.schedule[Math.floor(c.minutes / 60) % 24];
+  const working = routine === "work";
+  if (s.hunger < (manual ? 80 : working ? 15 : 30)) {
     if (food(bag)) {
       if (!manual)
         for (const at of ctx.chairs ?? [])
@@ -178,7 +233,7 @@ function choose(c, n, ctx, list, reserved, manual) {
     } else if (food(c.stock)) offer({ action: "eat", at: c.store }, -3);
     if (best && !manual) return best;
   }
-  if (s.energy < (manual ? 95 : 22)) {
+  if (routine === "sleep" || s.energy < (manual ? 95 : working ? 10 : 22)) {
     for (const at of ctx.beds ?? [])
       offer({ action: "rest", id: at.id, at }, -2);
     if (!manual) {
@@ -186,6 +241,7 @@ function choose(c, n, ctx, list, reserved, manual) {
       return best;
     }
   }
+  if (routine === "free") return;
   if (!manual && load)
     offer({ action: "haul", skill: "haul", at: c.store }, s.priority.haul);
   if (manual || load < 10) for (const t of list) offer(t, s.priority[t.skill]);
