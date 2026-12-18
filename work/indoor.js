@@ -207,6 +207,27 @@ export function navigation(m, baseY) {
       : { ladder: climb, speed: 0 };
   }
   return {
+    links,
+    restore(f) {
+      floor = f;
+      route = seat = null;
+    },
+    // Never leave an uncontrolled character suspended halfway through a hatch.
+    park(a) {
+      if (route) {
+        const { l, up, t, from, end } = route;
+        const finish = t >= 0.5 && !!end;
+        Object.assign(a, finish ? end : from);
+        floor = l.f + Number(finish ? up : !up);
+        a.base = l.base + (floor - l.f) * 3.15;
+        route = null;
+      }
+      if (seat) {
+        Object.assign(a, seat.leaving ? seat.from : seat.to);
+        if (seat.leaving) seat = null;
+        else seat.t = 1;
+      }
+    },
     get floor() {
       return floor;
     },

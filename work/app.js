@@ -3654,6 +3654,7 @@ function handles() {
     dot(entry.x, entry.f * H + 0.67, entry.z, "door", entry);
 }
 function save(before, clearPlants = true) {
+  wildlife?.invalidateRoutes();
   if (before && clearPlants) clearPlot(m, JSON.parse(before));
   if (before && m.b.some((b) => isFort(b.type))) {
     const original = JSON.parse(before);
@@ -5354,15 +5355,8 @@ function enterNpc(id) {
   terrain.close();
   clearHighlight();
   selectNpc(id);
-  const actions = interactions(
-    m,
-    openings,
-    items,
-    panes,
-    baseY,
-    duskButton.getAttribute("aria-pressed") === "true",
-  );
-  const a = wildlife.control(id, actions.physics);
+  const actions = npcActions();
+  const a = wildlife.control(id, actions);
   if (!a) return msg("No clear ground for this villager");
   pilot = {
     id,
@@ -5389,9 +5383,20 @@ function enterNpc(id) {
   pitch = 0.71;
   cx = a.x;
   cz = a.z;
+
   render();
   actions.registerWindows();
   pilot.frame = requestAnimationFrame(playFrame);
+}
+function npcActions() {
+  return interactions(
+    m,
+    openings,
+    items,
+    panes,
+    baseY,
+    duskButton.getAttribute("aria-pressed") === "true",
+  );
 }
 function playFrame(now) {
   if (!pilot) return;
@@ -5489,10 +5494,7 @@ function leaveNpc() {
   ({ cx, cz, yaw, pitch, zoom, plan, level } = original);
   $("select[aria-label='Visible floor']").value = level;
   sel = plan ? null : id;
-  if (npc && landing.moved) {
-    npc.x = landing.x;
-    npc.z = landing.z;
-  }
+  if (npc) Object.assign(npc, landing);
   if (state() !== before) save(before, false);
   else render();
 }
@@ -5633,6 +5635,13 @@ function refreshCreatures() {
         const d = (2.4 - (pos?.y ?? elevation(m, x, z))) / Math.tan(pitch);
         cx = (pos?.x ?? x) + Math.sin(yaw) * d;
         cz = (pos?.z ?? z) + Math.cos(yaw) * d;
+        if (npc) {
+          selectNpc(id);
+          if (pos?.inside) {
+            level = pos.f;
+            $("select[aria-label='Visible floor']").value = level;
+          }
+        }
         zoom = Math.max(zoom, 3.6);
         render();
       },
@@ -7566,6 +7575,26 @@ function ui() {
       () => enterNpc(sel),
       "Control · K",
     ).className = "primary";
+    const resident = selectedNpc();
+    if (resident.stay) {
+      if (resident.f) label.textContent += " · Floor " + (resident.f + 1);
+      btn(
+        p,
+        null,
+        "Resume roaming",
+        () => {
+          const before = state();
+          delete resident.stay;
+          if (resident.rest) {
+            resident.x = resident.rest.x;
+            resident.z = resident.rest.z;
+            delete resident.rest;
+          }
+          save(before, false);
+        },
+        "Resume roaming",
+      );
+    }
     btn(p, Trash2, "Delete villager", () => removeNpc(sel), "Delete");
     btn(p, X, "Deselect", cancel);
     return;
@@ -8111,7 +8140,27 @@ Promise.all(
     loader.loadAsync(villagerKit),
   ]))
     animals.add(...[...kit.scene.children]);
-  wildlife = createWildlife(world, animals);
+  let pendingDoors = false;
+  wildlife = createWildlife(
+    world,
+    animals,
+    npcActions,
+    () => {
+      if (pendingDoors) return;
+      pendingDoors = true;
+      requestAnimationFrame(() => {
+        pendingDoors = false;
+        if (!drag) render();
+      });
+    },
+    (a) => {
+      const floor = a.actions?.nav.floor;
+      if (!floor) return true;
+      if (pilot?.inside && pilot.inside === a.actions.inside(a.x, a.z))
+        return floor <= (pilot.floor ?? 0);
+      return opacity(floor) > 0.5;
+    },
+  );
   renderer.setSize(210, 210, false);
   preview = true;
   renderer.shadowMap.enabled = false;
@@ -8144,4 +8193,3 @@ Promise.all(
   };
   window.onresize();
 });
-

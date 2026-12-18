@@ -159,7 +159,9 @@ export function interactions(m, doors, items, panes, baseY, dusk) {
             distance
           : 0;
       const weight =
-        distance + (q.type === "window" ? 0.12 : 0) - (q.type === "door" ? 0.24 : 0.22 * facing);
+        distance +
+        (q.type === "window" ? 0.12 : 0) -
+        (q.type === "door" ? 0.24 : 0.22 * facing);
       if (weight >= score) continue;
       score = weight;
       const active = open(q.id) ?? q.initial;
@@ -191,7 +193,33 @@ export function interactions(m, doors, items, panes, baseY, dusk) {
     return true;
   }
   return {
+    targets,
     registerWindows,
+    restore(a, level, rest) {
+      // Recompute the height from the current footprint after terrain or floor edits.
+      let f =
+        Number.isInteger(level) && level >= 0 && level < floors.length
+          ? level
+          : 0;
+      while (f && !inside(a.x, a.z, f)) f--;
+      nav.restore(f);
+      const base = physics.indoorHeight(a.x, a.z);
+      if (base != null) a.base = base;
+      if (rest) {
+        const q = targets.find(
+          (q) => q.id === rest.id && nav.isSeat(q.type) && q.f === f,
+        );
+        if (
+          q &&
+          Number.isFinite(rest.x) &&
+          Number.isFinite(rest.z) &&
+          Math.hypot(q.x - rest.x, q.z - rest.z) < 2
+        ) {
+          nav.use({ ...a, x: rest.x, z: rest.z }, q);
+          nav.park(a);
+        }
+      }
+    },
     nav,
     physics,
     nearby,
@@ -199,5 +227,3 @@ export function interactions(m, doors, items, panes, baseY, dusk) {
     inside: (x, z) => inside(x, z)?.b.id,
   };
 }
-
-

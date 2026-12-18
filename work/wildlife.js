@@ -1,3 +1,5 @@
+import { interactions } from "./interact.js";
+import { createRoamer } from "./roam.js";
 import { pivots as human } from "./villagerRig.js";
 import { startPlayer } from "./player.js";
 import {
@@ -372,7 +374,14 @@ function birdPose(a, t, dt, env) {
   }
 }
 
-export function createWildlife(world, scene) {
+export function createWildlife(
+  world,
+  scene,
+  makeActions = (map) =>
+    interactions(map, [], map.p, new Map(), () => 0, false),
+  doorsChanged = () => {},
+  visibleFloor = () => true,
+) {
   const nodes = scene.children.filter((n) => n.isMesh);
   const geometries = [...new Set(nodes.map((n) => n.geometry))];
   const hares = nodes.filter((n) => n.name.startsWith("hare_")).length;
@@ -427,12 +436,24 @@ export function createWildlife(world, scene) {
     last = 0,
     t = 0,
     placed = [];
+  let revision = 0;
+  function sameHome(h, p) {
+    return (
+      h.id === p.id &&
+      h.type === p.type &&
+      h.x === p.x &&
+      h.z === p.z &&
+      h.f === p.f &&
+      h.stay === p.stay &&
+      h.heading === p.heading &&
+      h.rest?.id === p.rest?.id
+    );
+  }
   function sync(homes) {
     const keep = new Map();
     for (const a of placed) {
       const h = homes.find((h) => h.id === a.home.id);
-      if (h && h.type === a.home.type && h.x === a.home.x && h.z === a.home.z)
-        keep.set(h.id, a);
+      if (h && sameHome(h, a.home)) keep.set(h.id, a);
       else a.dispose();
     }
     placed = homes.map((h, i) => {
@@ -455,13 +476,43 @@ export function createWildlife(world, scene) {
     });
   }
   let player;
-  function control(id, hooks = {}) {
+  function prepare(a) {
+    const h = a.home,
+      first = !a.ready;
+    if (first) {
+      a.x = a.homeX = h.x;
+      a.z = a.homeZ = h.z;
+      if (Number.isFinite(h.heading)) a.heading = h.heading;
+      a.ready = true;
+      a.root.scale.setScalar(a.scale);
+      a.age = 0;
+      a.pause = a.delay;
+    }
+    const level = first ? h.f : a.actions?.nav.floor;
+    a.actions = makeActions(env.m);
+    a.actions.restore(a, level, h.rest);
+    if (!a.actions.nav.seat) {
+      const ground = startPlayer(a, { ...env, ...a.actions.physics }).surface(
+        a.x,
+        a.z,
+      );
+      a.base = ground.base;
+      a.swimming = ground.water && ground.base < -0.6;
+    }
+    a.revision = revision;
+    a.roam = h.stay ? null : createRoamer(a, env, a.actions, doorsChanged);
+    a.walk = null;
+  }
+  function control(id, actions) {
     const a = placed.find((n) => n.home.id === id && n.npc && n.ready);
     if (!a) return null;
     a.walk = null;
     a.gait = a.phase = 0;
     a.inAir = false;
-    player = startPlayer(a, { ...env, ...hooks });
+    a.actions?.nav.park(a);
+    actions.restore(a, a.actions?.nav.floor ?? a.home.f, a.home.rest);
+    a.actions = actions;
+    player = startPlayer(a, { ...env, ...actions.physics });
     return a;
   }
   function drive(dt, right, forward, yaw, jump, actions = {}) {
@@ -476,7 +527,10 @@ export function createWildlife(world, scene) {
         actions.sprint,
         actions.guard,
       );
-    if (frame.speed > 0.01) player.moved = true;
+    animateFrame(a, frame, dt, actions);
+    return frame;
+  }
+  function animateFrame(a, frame, dt, actions = {}) {
     if (frame.ladder != null) ladderPose(a, frame.clock, frame.ladder);
     else if (frame.sitting) seatedPose(a, frame.clock, frame.sitting);
     else
@@ -485,22 +539,28 @@ export function createWildlife(world, scene) {
         block: actions.block || 0,
         swim: frame.swim,
       });
-    return frame;
   }
   function release() {
     const a = player.actor,
-      landing = player.landing();
-    if (player.moved || a.base !== elevation(env.m, a.x, a.z)) {
-      a.home.x = a.homeX = a.x = landing.x;
-      a.home.z = a.homeZ = a.z = landing.z;
-      a.base = elevation(env.m, a.x, a.z);
-    }
-    a.age = 0;
-    a.pause = 0.85;
+      nav = a.actions.nav;
+    nav.park(a);
+    const seat = nav.seat;
+    const landing = {
+      x: a.x,
+      z: a.z,
+      f: nav.floor,
+      heading: a.heading,
+      stay: true,
+      rest: seat ? { id: seat.id, x: seat.from.x, z: seat.from.z } : undefined,
+    };
+    Object.assign(a.home, landing);
+    a.homeX = a.x;
+    a.homeZ = a.z;
     a.walk = null;
-    const moved = player.moved;
+    a.roam = null;
+    a.revision = -1;
     player = null;
-    return { ...landing, moved };
+    return landing;
   }
   function positions() {
     if (!batch.visible) return [];
@@ -510,6 +570,8 @@ export function createWildlife(world, scene) {
         const { x, y, z } = a.root.position;
         return {
           id: a.home.id,
+          f: a.actions?.nav.floor ?? 0,
+          inside: a.actions?.inside(a.x, a.z),
           x,
           y: y + (a.npc ? 0.84 : a.bird ? 0 : 0.28),
           z,
@@ -534,14 +596,18 @@ export function createWildlife(world, scene) {
       homes.length !== placed.length ||
       placed.some(({ home: h }, i) => {
         const p = homes[i];
-        return h.id !== p.id || h.type !== p.type || h.x !== p.x || h.z !== p.z;
+        return !sameHome(h, p);
       })
     ) {
+      if (env?.m !== m) {
+        revision++;
+        if (env) for (const a of placed) a.ready = false;
+      }
       env = habitat(m);
       dirty = false;
       sync(homes.slice(0, limit + 12));
       for (const a of placed) {
-        if (a === player?.actor || !a.ready) continue;
+        if (a === player?.actor || !a.ready || a.npc) continue;
         if (
           !env.clear(a.x, a.z, a.npc ? 0.39 : a.bird ? 1.15 : 0.53) ||
           elevation(m, a.x, a.z) !== a.base
@@ -559,11 +625,18 @@ export function createWildlife(world, scene) {
       : placed;
     let slot = 0;
     for (const a of animals) {
+      if (a.npc && a !== player?.actor && (!a.ready || a.revision !== revision))
+        prepare(a);
       if (!a.ready) settle(a, env, animals, a.home.x, a.home.z);
-      a.show(a.ready);
+      a.show(a.ready && (!a.npc || a === player?.actor || visibleFloor(a)));
       if (!a.ready) continue;
       if (a !== player?.actor) {
-        if (a.npc) {
+        const frame = a.npc && !a.home.stay ? a.roam?.(dt, animals) : null;
+        if (frame) animateFrame(a, frame, dt);
+        else if (a.npc && a.home.stay) {
+          if (a.actions.nav.seat) seatedPose(a, t, 1);
+          else controlledPose(a, t, dt, 0, 0, 0, { swim: a.swimming ? 1 : 0 });
+        } else if (a.npc) {
           const substeps = Math.max(1, Math.ceil(elapsed / 0.05));
           for (let i = 0; i < substeps; i++)
             villagerPose(
@@ -596,6 +669,9 @@ export function createWildlife(world, scene) {
     draw,
     thumbnail,
     positions,
+    invalidateRoutes() {
+      revision++;
+    },
     invalidate() {
       dirty = true;
     },

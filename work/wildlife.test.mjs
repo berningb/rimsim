@@ -1,3 +1,4 @@
+import { interactions } from "./interact.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -105,4 +106,48 @@ test("wildlife stays on its map, relocates on obstruction, and survives repeated
   }));
   step();
   assert.equal(w.positions().length, 36);
+});
+
+test("K parks a villager on a tower landing across reloads and returns control on the same floor", async () => {
+  const data = await readFile("villager.glb");
+  const { scene } = await new GLTFLoader().parseAsync(
+    data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
+    "",
+  );
+  const b = { id: "t", type: "tower", floors: 3, x: 0, z: 0, r: 0, w: 4, d: 4 };
+  let m = {
+    b: [b],
+    p: [],
+    npcs: [{ id: "n", type: "villager", x: -1, z: -0.75, stay: true }],
+  };
+  const actions = () => interactions(m, [], [], new Map(), () => 1, false);
+  const w = createWildlife(new Scene(), scene, actions);
+  let clock = 0;
+  const tick = () => w.draw(m, { plan: null }, (clock += 0.05));
+  tick();
+  let q = actions(),
+    a = w.control("n", q);
+  for (let f = 1; f <= 2; f++) {
+    assert.ok(q.use(a));
+    for (let i = 0; i < 45; i++) w.drive(0.05, 0, 0, 0, false);
+    assert.equal(q.nav.floor, f);
+  }
+  const { x, z } = a;
+  Object.assign(m.npcs[0], w.release());
+  assert.equal(m.npcs[0].f, 2);
+  w.invalidateRoutes();
+  w.invalidate();
+  for (let i = 0; i < 200; i++) tick();
+  m = JSON.parse(JSON.stringify(m));
+  for (let i = 0; i < 200; i++) tick();
+  assert.equal(w.positions()[0].f, 2);
+  q = actions();
+  a = w.control("n", q);
+  assert.equal(q.nav.floor, 2);
+  assert.equal(a.x, x);
+  assert.equal(a.z, z);
+  assert.ok(Math.abs(a.base - 7.54) < 0.001);
+  assert.ok(q.use(a, true));
+  for (let i = 0; i < 45; i++) w.drive(0.05, 0, 0, 0, false);
+  assert.equal(w.release().f, 1);
 });

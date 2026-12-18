@@ -72,7 +72,12 @@ export function startPlayer(a, env) {
     return (
       env.above?.() ||
       !others.some(
-        (o) => o !== a && o.npc && o.ready && hypot(x - o.x, z - o.z) < 0.73,
+        (o) =>
+          o !== a &&
+          o.npc &&
+          o.ready &&
+          Math.abs(o.base - a.base) < 1.6 &&
+          hypot(x - o.x, z - o.z) < 0.73,
       )
     );
   }
@@ -190,5 +195,5 @@ export function startPlayer(a, env) {
       dt,
     };
   }
-  return { actor: a, step, landing: () => safe };
+  return { actor: a, step, surface, landing: () => safe };
 }
