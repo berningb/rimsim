@@ -14,12 +14,43 @@ const names = [
 ];
 const supplies = (grain = 0) => ({ wood: 0, grain, meat: 0 });
 const tools = { chop: "axe", farm: "hoe", hunt: "bow" };
+const gear = Object.values(tools);
+const items = [...gear, "wood", "grain", "meat"];
+
+export function moveItem(from, to, key) {
+  if (
+    !items.includes(key) ||
+    (from && !(from[key] > 0)) ||
+    !Number.isSafeInteger(to[key] + 1)
+  )
+    return false;
+  if (from) from[key]--;
+  to[key]++;
+  return true;
+}
+
+export function equip(s, key) {
+  if (!gear.includes(key)) return false;
+  const old = s.equipment;
+  if (key !== old && !(s.inventory[key] > 0)) return false;
+  if (old && !moveItem(null, s.inventory, old)) return false;
+  s.equipment = key === old ? null : key;
+  if (s.equipment) s.inventory[key]--;
+  return true;
+}
+
+function migrate(bag, initial = 0) {
+  for (const k of gear)
+    if (!Number.isSafeInteger(bag[k]) || bag[k] < 0) bag[k] = initial;
+}
+
 const skills = ["chop", "farm", "hunt", "haul"];
 const work = {
   chop: ["Chop tree", "Chopping", 3.2],
   hunt: ["Hunt hare", "Hunting", 1.6],
   plant: ["Plant grain", "Planting", 2],
   harvest: ["Harvest grain", "Harvesting", 2],
+  pickup: ["Pick up", "Picking up", 0.5],
   haul: ["Deposit supplies", "Hauling", 0.7],
   eat: ["Eat meal", "Eating", 1.4],
   rest: ["Rest", "Resting", 9],
@@ -36,8 +67,14 @@ export function initColony(m) {
   c.plots ??= [];
   c.chop ??= [];
   c.hunt ??= [];
-  for (const [i, n] of (m.npcs ?? []).entries()) {
-    if (n.sim) continue;
+  migrate(c.stock, 1);
+  for (const n of m.npcs ?? []) initPerson(m, n);
+  return c;
+}
+
+export function initPerson(m, n) {
+  if (!n.sim) {
+    const i = m.npcs.indexOf(n);
     const specialty = skills[i % 3];
     n.sim = {
       name:
@@ -54,20 +91,26 @@ export function initColony(m) {
       job: null,
     };
   }
-  return c;
+  const s = n.sim;
+  migrate((s.inventory ??= supplies()));
+  if (!gear.includes(s.equipment)) s.equipment = null;
+  return s;
 }
 
-function targets(m, ctx, manual) {
-  const c = m.colony,
-    list = [];
+function targets(m, ctx, manual, c = m.colony) {
+  const list = [];
+  for (const drop of m.drops ?? [])
+    if (items.includes(drop.key))
+      list.push({ action: "pickup", skill: "haul", at: drop, id: drop.id });
   if (manual || c.chop.length) {
     for (const p of m.p ?? [])
       if (
-        (p.type === "tree" || p.type === "pine") &&
+        ["tree", "pine", "fir", "maple"].includes(p.type) &&
         (manual || c.chop.includes(p.id))
       )
         list.push({ action: "chop", skill: "chop", at: p, id: p.id });
   }
+  if (!c) return list;
   for (const h of m.creatures ?? [])
     if (h.type === "hare" && (manual || c.hunt.includes(h.id)))
       list.push({
@@ -95,6 +138,7 @@ function choose(c, n, ctx, list, reserved, manual) {
   let best,
     score = Infinity;
   function offer(t, priority) {
+    if (t.action === "chop" && s.equipment !== "axe" && !bag.axe) return;
     if (!manual && priority === 0) return;
     const { action, id, at } = t;
     if (!manual && at !== pos && ctx.blocked?.(n.id, action, at)) return;
@@ -107,13 +151,24 @@ function choose(c, n, ctx, list, reserved, manual) {
       (at === pos || (!pos.f && (at.parent ?? null) === (pos.inside ?? null)));
     if (manual && !near) return;
     const same = s.job?.action === action && s.job.id === (id ?? null);
-    const rank = manual ? d : priority * 1000 + (same ? -1 : d);
+    const pickup = action === "pickup";
+    const needed =
+      pickup && gear.includes(at.key) && s.equipment !== at.key && !bag[at.key];
+    // Keep nearby items reachable even when standing on another manual target.
+    const rank = manual
+      ? d - (pickup ? 4 : 0)
+      : priority * 1000 + (same ? -1 : d) - (needed ? 100 : 0);
     if (rank >= score) return;
     score = rank;
     best = { ...t, manual, range, key, near, same };
   }
   const load = bag.wood + bag.grain + bag.meat;
-  if (manual && load) offer({ action: "haul", skill: "haul", at: c.store }, 1);
+  if (!c) {
+    for (const t of list) offer(t, s.priority[t.skill]);
+    return best;
+  }
+  if (manual && c.store && load)
+    offer({ action: "haul", skill: "haul", at: c.store }, 1);
   if (s.hunger < (manual ? 80 : 30)) {
     if (food(bag)) {
       if (!manual)
@@ -142,9 +197,17 @@ function finish(m, s, t, ctx) {
     bag = s.inventory;
   let rebuild = false;
   switch (t.action) {
+    case "pickup": {
+      const index = m.drops.indexOf(t.at);
+      if (index < 0 || !moveItem(null, bag, t.at.key)) return;
+      m.drops.splice(index, 1);
+      rebuild = true;
+      break;
+    }
     case "chop":
+      ctx.onFell?.(t.at);
       m.p = m.p.filter((p) => p.id !== t.id);
-      c.chop = c.chop.filter((id) => id !== t.id);
+      if (c) c.chop = c.chop.filter((id) => id !== t.id);
       bag.wood += 4;
       rebuild = true;
       break;
@@ -212,6 +275,8 @@ export function tickColony(m, dt, ctx) {
       s.job = null;
       continue;
     }
+    if (t.action === "chop" && s.equipment !== "axe" && !equip(s, "axe"))
+      continue;
     if (t.key) reserved.add(t.key);
     const { action, at, range, skill } = t;
     if (!t.same) s.job = { action, id: t.id ?? null, progress: 0 };
@@ -232,8 +297,42 @@ export function tickColony(m, dt, ctx) {
 
 export function manualJob(m, n, ctx, execute = false) {
   if (!n?.sim) return null;
-  const t = choose(m.colony, n, ctx, targets(m, ctx, true), new Set(), true);
+  const c = m.colony?.enabled === false ? null : m.colony;
+  const t = choose(c, n, ctx, targets(m, ctx, true, c), new Set(), true);
   if (!t) return null;
-  if (execute) finish(m, n.sim, t, ctx);
-  return work[t.action][0];
+  if (execute) {
+    if (t.action === "chop") {
+      if (n.sim.equipment !== "axe" && !equip(n.sim, "axe")) return null;
+      ctx.chopping = { id: n.id, tree: t.id, remaining: work.chop[2] / 1.6 };
+    } else finish(m, n.sim, t, ctx);
+  }
+  return t.action === "pickup" ? "Pick up " + t.at.key : work[t.action][0];
+}
+
+export function advanceChop(m, ctx, dt) {
+  const job = ctx.chopping;
+  if (!job) return false;
+  const n = m.npcs.find((n) => n.id === job.id);
+  const tree = m.p?.find((p) => p.id === job.tree);
+  const pos = ctx.positions.get(job.id);
+  if (
+    ctx.controlled === job.id &&
+    n?.sim?.equipment === "axe" &&
+    tree &&
+    pos &&
+    !pos.f &&
+    !pos.inside &&
+    distance(pos, tree) <= 1.45
+  ) {
+    job.remaining -= dt;
+    if (job.remaining > 0) return true;
+    finish(
+      m,
+      n.sim,
+      { action: "chop", skill: "chop", at: tree, id: tree.id },
+      ctx,
+    );
+  }
+  ctx.chopping = null;
+  return false;
 }

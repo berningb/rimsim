@@ -85,10 +85,10 @@ export function coveredStrips(b, f) {
   );
 }
 
-export function railRuns(b, f) {
-  if (f < 1 || f >= b.floors) return [];
-  const upper = parts(b, f),
-    runs = [];
+export function railRuns(b, f, upper = undefined) {
+  if (f < 1 || (f >= b.floors && !upper)) return [];
+  upper ??= parts(b, f);
+  const runs = [];
   for (const e of edges(b, f - 1)) {
     let start = e.min;
     const blocked = [];

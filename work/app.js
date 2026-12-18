@@ -1,3 +1,6 @@
+import axeKit from "./axe.glb";
+import { Backpack } from "lucide";
+import { lootArt } from "./lootArt.js";
 import { installMaps } from "./maps.js";
 import { interactions } from "./interact.js";
 import { wake } from "./landscape.js";
@@ -252,6 +255,7 @@ const groups = {
   Doors: ["entry", "window"],
   Creatures: ["hare", "bird", "hawk"],
   NPC: ["villager"],
+  Items: ["axe", "hoe", "bow", "wood", "grain", "meat"],
   Defense: ["stakes", "braced", "fortgate", "forttower", "bastion"],
 };
 const isActor = (t) => groups.Creatures.includes(t) || groups.NPC.includes(t);
@@ -618,16 +622,6 @@ function cornerRuns(b, f, perimeter, cut) {
 }
 let selectedCover = null,
   pickedCover = null;
-function currentCover(b, f) {
-  if (
-    !b ||
-    selectedCover?.id !== b.id ||
-    selectedCover.f !== f ||
-    f >= b.floors
-  )
-    return null;
-  return selectedCover.t;
-}
 function roofSelection(b) {
   if (!b?.w || b.id !== selectedCover?.id) return null;
   const f = selectedCover.f;
@@ -1889,6 +1883,14 @@ function renderBuilding(b, hasStove = false) {
   activeRoofPaint = surfacePaint(b, n, "roof");
   roofHit = true;
   alpha = roof(b);
+  if (alpha && b.sectionCovers?.[n]?.patches?.length) {
+    surface(b, n, n * H);
+    alpha = 1;
+    hit = null;
+    roofHit = false;
+    activeRoofTint = activeRoofPaint = undefined;
+    return;
+  }
   if (stone && b.crown === "flat") {
     if (alpha) {
       const y = n * H;
@@ -2223,6 +2225,49 @@ function groundY(v) {
   }
   return elevation(m, v.x, v.z);
 }
+// Replay the placed tree with its original seed, rotation and tint while it falls.
+function onFell(v) {
+  const start = cache.length;
+  outside(v);
+  const tree = new T.Group();
+  tree.position.set(v.x, groundY(v) + 0.03, v.z);
+  for (const { g, mat, c } of cache.splice(start)) {
+    const part = new T.Mesh(g, new T.MeshLambertMaterial({ color: c }));
+    part.matrixAutoUpdate = false;
+    part.matrix.copy(mat);
+    part.matrix.elements[12] -= tree.position.x;
+    part.matrix.elements[13] -= tree.position.y;
+    part.matrix.elements[14] -= tree.position.z;
+    tree.add(part);
+  }
+  world.add(tree);
+  const begin = performance.now(),
+    map = m;
+  const angle = v.x * 17.3 + v.z * 7.9;
+  const axis = new T.Vector3(Math.sin(angle), 0, Math.cos(angle));
+  function fall(now) {
+    const t = Math.max(0, (now - begin) / 900);
+    if (
+      t >= 1.55 ||
+      map !== m ||
+      (m.p.some((p) => p.id === v.id) && t > 0.15)
+    ) {
+      world.remove(tree);
+      tree.children.forEach((p) => p.material.dispose());
+    } else {
+      const tilt =
+        t < 1
+          ? t * t
+          : 1 -
+            0.055 * Math.abs(Math.sin((t - 1) * 13)) * Math.exp(-5 * (t - 1));
+      tree.quaternion.setFromAxisAngle(axis, tilt * 1.45);
+      if (t > 1.2) tree.scale.setScalar(Math.max(0, (1.55 - t) / 0.35));
+      requestAnimationFrame(fall);
+    }
+    evening.draw(cam);
+  }
+  requestAnimationFrame(fall);
+}
 function outside(v) {
   hit = v.id;
   const y = groundY(v) + (v.lift || 0);
@@ -2306,6 +2351,7 @@ function render() {
   );
   props();
   colony?.furnishings();
+  renderDrops();
   paintedProps.clear();
   for (const o of openings) {
     const color = get(o.a)?.doorColors?.[o.key];
@@ -2874,13 +2920,23 @@ function pickRoof(e, ignoreSelection = false, ignoreId = null) {
       if (
         part &&
         chosen &&
-        inside(chosen.t, h.point.x, h.point.z) &&
+        // Include the eave of an outside cell, just as the initial drag does.
+        (inside(chosen.t, h.point.x, h.point.z) ||
+          (() => {
+            const cell = roofRect(part.t || bounds(o, o.floors - 1), h.point);
+            return cell && inside(chosen.t, cell.x, cell.z);
+          })()) &&
         chosen.f === (part.f || o.floors) &&
         sel === o.id &&
         !e.shiftKey
       )
         return { ...o, patch: chosen, point: h.point, fixed: true };
-      if (part?.t && o.w) return { ...o, patch: part, point: h.point };
+      if (part?.t && o.w)
+        return {
+          ...o,
+          patch: { ...part, top: part.f === o.floors },
+          point: h.point,
+        };
       if (!part || !o.w) return null;
       const t =
         parts(o, o.floors - 1).find((t) => inside(t, h.point.x, h.point.z)) ||
@@ -3612,7 +3668,7 @@ function handles() {
   )
     heightHandle(b, dots);
   if (b?.flight) b = get(b.parent);
-  if (b?.w && b.floors > 1 && roof(b) < 0.5) {
+  if (!altHeld && b?.w && b.floors > 1 && roof(b) < 0.5) {
     let f = top(b);
     for (let step of [-1, 1]) {
       if (f + step < 0 || f + step >= b.floors) continue;
@@ -3634,24 +3690,6 @@ function handles() {
       go.style.top = ((1 - pt.y) * innerHeight) / 2 + "px";
     }
   }
-  if (altHeld && b?.w && !get(sel)?.flight && complex(b, selectedFloor(b))) {
-    const f = selectedFloor(b);
-    for (const run of edges(b, f)) {
-      const sign = [0, 3].includes(run.side) ? 1 : -1,
-        h = run.axis === "x",
-        axis = h ? "z" : "x",
-        u = (run.min + run.max) / 2;
-      const arg = [axis, h ? "d" : "w", sign];
-      arg.run = run;
-      dot(h ? u : run.at, f * H + 0.47, h ? run.at : u, "resize", arg);
-    }
-  } else if (altHeld && b?.w && !get(sel)?.flight)
-    for (let s of [-1, 1]) {
-      let y = selectedFloor(b) * H + 0.48;
-      b = floorAt(get(sel), selectedFloor(b));
-      dot(b.x + (s * b.w) / 2, y, b.z - b.d * 0.18, "resize", ["x", "w", s]);
-      dot(b.x - b.w * 0.18, y, b.z + (s * b.d) / 2, "resize", ["z", "d", s]);
-    }
   const entry = get(sel);
   if (entry?.door && !altHeld && entry.f <= top(get(entry.a)))
     dot(entry.x, entry.f * H + 0.67, entry.z, "door", entry);
@@ -3958,10 +3996,7 @@ function switchPaper(kind) {
 function paperScope(b) {
   const roof = roofSelection(b),
     d = currentDetail();
-  if (
-    roof &&
-    (paperKind === "roof" || (!roof.top && isDeck(b, roof.f, roof.t)))
-  )
+  if (roof && (paperKind === "roof" || isDeck(b, roof.f, roof.t)))
     return { kind: "roof", f: roof.f, tiles: [roof.t], label: "Selected area" };
   if (paperKind === "floor") {
     if (d?.interior)
@@ -4526,6 +4561,10 @@ let turn = 0,
   diagonalPanel = false;
 const aquatic = (t) => t === "bridge" || t === "lily";
 function waterHint() {
+  if (groups.Items.includes(pending)) {
+    $("footer").textContent = "Place on ground · E to pick up";
+    return;
+  }
   if (isActor(pending)) {
     $("footer").textContent = "Click clear ground · Esc to stop";
     return;
@@ -4582,7 +4621,7 @@ function outlineCell(e) {
     drag?.kind === "new"
   )
     return glow.clear();
-  if (isActor(pending)) {
+  if (isActor(pending) || groups.Items.includes(pending)) {
     const { x, z } = waterCell(terrainPoint(e));
     return glow.show({
       x,
@@ -4590,7 +4629,9 @@ function outlineCell(e) {
       y: elevation(m, x, z) + 0.05,
       w: 1,
       d: 1,
-      bad: !!plan || !canSpawn(m, x, z, pending),
+      bad: groups.Items.includes(pending)
+        ? !clearDrop(x, z)
+        : !!plan || !canSpawn(m, x, z, pending),
     });
   }
   if (groups.Water.includes(pending))
@@ -5406,7 +5447,7 @@ function npcPrompt(p) {
   const q = p.actions.nearby(p.actor);
   if (q && ["stand", "ladder", "door"].includes(q.type)) return q;
   const label = colony?.manual();
-  if(label==="Rest" && q?.type==="bed")return q;
+  if (label === "Rest" && q?.type === "bed") return q;
   return label ? { label, job: true } : q;
 }
 function playFrame(now) {
@@ -5422,13 +5463,24 @@ function playFrame(now) {
     if (p.swing >= 1) p.swing = 0;
   }
   const sprint = p.keys.has("ShiftLeft") || p.keys.has("ShiftRight");
+  if (p.chopping) {
+    const tree = get(colony.ctx.chopping?.tree);
+    if (tree)
+      p.actor.heading = Math.atan2(tree.x - p.actor.x, tree.z - p.actor.z);
+  }
   const a = wildlife.drive(
     dt,
     axis("KeyD", "KeyA"),
     axis("KeyW", "KeyS"),
     yaw,
     p.jump,
-    { sprint, guard: p.guard, swing: p.swing, block: p.block },
+    {
+      sprint,
+      guard: p.guard,
+      chopping: p.chopping,
+      swing: p.swing,
+      block: p.block,
+    },
   );
   p.jump = false;
   cx = a.x;
@@ -5756,6 +5808,8 @@ canvas.onpointerdown = (e) => {
     brushAt(e);
     return;
   }
+  if (!e.button && !space && !mode && groups.Items.includes(pending))
+    return placeDrop(e, pending);
   if (!e.button && !space && !mode && isActor(pending))
     return spawnCreature(e, pending);
   if (doorMode && e.button === 0) return placeEntry(e);
@@ -6006,7 +6060,7 @@ function updateGroup(a, e) {
   el("dots").append(box);
 }
 window.onpointermove = (e) => {
-  if (drag?.kind === "creature") return;
+  if (drag?.kind === "creature" || drag?.kind === "dropItem") return;
   let a = drag;
   if (!a) return hoverTarget(e);
   if (a.kind === "sculpt") return sculptAt(a, e);
@@ -6261,6 +6315,13 @@ window.onpointermove = (e) => {
   render();
 };
 window.onpointerup = (e) => {
+  if (drag?.kind === "dropItem") {
+    const key = drag.type;
+    drag = null;
+    if (document.elementFromPoint(e.clientX, e.clientY) === canvas)
+      placeDrop(e, key);
+    return;
+  }
   if (drag?.kind === "creature") {
     const type = drag.type;
     drag = null;
@@ -7339,12 +7400,29 @@ $("[type=file]").onchange = async (e) => {
           v.npcs.length + (v.creatures?.length || 0))
     )
       throw Error();
+    if (
+      v.drops !== undefined &&
+      (!Array.isArray(v.drops) ||
+        !v.drops.every(
+          (d) =>
+            typeof d?.id === "string" &&
+            Number.isFinite(d.x) &&
+            Number.isFinite(d.z) &&
+            groups.Items.includes(d.key),
+        ) ||
+        new Set(v.drops.map((d) => d.id)).size !== v.drops.length)
+    )
+      throw Error();
     if (v.colony) {
       const c = v.colony;
       const point = (p) => Number.isFinite(p?.x) && Number.isFinite(p?.z);
       const bag = (o) =>
         ["grain", "wood", "meat"].every(
           (k) => Number.isSafeInteger(o?.[k]) && o[k] >= 0,
+        ) &&
+        ["axe", "hoe", "bow"].every(
+          (k) =>
+            o[k] === undefined || (Number.isSafeInteger(o[k]) && o[k] >= 0),
         );
       if (
         ![0, 1, 2, 3].includes(c.speed) ||
@@ -7417,13 +7495,6 @@ btn(el("zoom"), MapIcon, "Map overview", () => {
   magnify(target / Math.min(width / 39, innerHeight / 29));
 });
 btn(el("zoom"), Scan, "Reset view", reset);
-el("hint").innerHTML =
-  icon(MousePointer2) +
-  " Drag to select <i></i>" +
-  icon(Orbit) +
-  " Right-drag to pan · Middle-drag to orbit <i></i>" +
-  icon(Mouse) +
-  " Scroll to explore";
 let collapse = btn($("#library header"), ChevronUp, "Toggle library", () => {
   $("section").hidden = !$("section").hidden;
   collapse.innerHTML = icon($("section").hidden ? ChevronDown : ChevronUp);
@@ -7440,7 +7511,10 @@ function changeRoofHeight(direction) {
   if (!patch) return false;
   const b = get(patch.id),
     f = patch.f;
-  const next = roofArrowAction(b, patch, direction, m.b);
+  let addedAccess = false;
+  const next = roofArrowAction(b, patch, direction, m.b, () => {
+    addedAccess = true;
+  });
   if (!next) return false;
   const i = direction > 0 ? f : f - 1;
   if (
@@ -7451,6 +7525,7 @@ function changeRoofHeight(direction) {
   // Reapply painted areas in world coordinates after a footprint change.
   for (let j = 1; j < next.floors; j++) {
     if (
+      (direction > 0 && j === i && addedAccess) ||
       !b.sectionCovers?.[j] ||
       (next.x === b.x && next.z === b.z && j !== i && j !== i + 1)
     )
@@ -7467,6 +7542,7 @@ function changeRoofHeight(direction) {
   refitEntries(b, next);
   rebaseFinishes(b, next);
   m.b[m.b.indexOf(b)] = next;
+  if (addedAccess && !drag) msg("Added a connecting terrace for access");
   const plane = f + direction;
   if (!plane) {
     selectedCover = null;
@@ -7577,43 +7653,46 @@ function ui() {
   let p = el("selection"),
     v = get(sel);
   const current = v?.w ? selectedFloor(v) : 0;
-  const section = v?.w ? currentCover(v, current) : null;
+  const selectedRoof = roofSelection(v);
+  const section = selectedRoof?.t;
+  const coverLevel = selectedRoof?.f ?? current;
   floorUI(
     section
       ? {
           ...v,
-          terraces: { [current]: isDeck(v, current, section) },
-          roofStyles: { [current]: coverStyle(v, current, section) },
+          terraces: { [current]: isDeck(v, coverLevel, section) },
+          roofStyles: { [current]: coverStyle(v, coverLevel, section) },
           sectionSelected: true,
         }
       : v?.w
         ? v
         : null,
     current,
-    !!v?.w && !roofSelection(v)?.top && setback(v, current).length > 0,
+    !!section || (!!v?.w && setback(v, current).length > 0),
     (i) => selectFloor(v, i),
     (enabled) =>
       change((b) => {
-        setCover(b, current, section, enabled);
+        setCover(b, coverLevel, section, enabled);
 
         if (!enabled)
           for (const p of m.p.filter(
             (p) =>
               p.parent === b.id &&
-              p.f === current &&
+              p.f === coverLevel &&
               (!section || inside(section, p.x, p.z)) &&
-              !onTerrace(b, current, p.x, p.z) &&
-              !contains(b, current, p.x, p.z),
+              !onTerrace(b, coverLevel, p.x, p.z) &&
+              !contains(b, coverLevel, p.x, p.z),
           ))
             settle(p, floorAt(b, current), p.x, p.z, false);
       }),
     (style) =>
       change((b) => {
-        setCover(b, current, section, false, style);
+        setCover(b, coverLevel, section, false, style);
       }),
     (style) =>
       change((b) => {
         b.crown = style;
+        if (b.sectionCovers) delete b.sectionCovers[b.floors];
         if (roof(b) < 0.5) {
           level = 6;
           $("select[aria-label='Visible floor']").value = level;
@@ -7622,7 +7701,7 @@ function ui() {
   );
   if (selectedNpc() && !plan) {
     p.hidden = false;
-    el("hint").hidden = true;
+
     p.replaceChildren();
     const label = document.createElement("strong");
     label.textContent =
@@ -7636,6 +7715,25 @@ function ui() {
       "Control · K",
     ).className = "primary";
     const resident = selectedNpc();
+    label.textContent = resident.sim?.name || label.textContent;
+    btn(
+      p,
+      Backpack,
+      "Open backpack",
+      () => colony.inventory(resident.id),
+      "Pack · Tab",
+    );
+    btn(
+      p,
+      null,
+      "Place items",
+      () => {
+        if ($("section").hidden) collapse.click();
+        togglePaper(false);
+        tab("Items");
+      },
+      "Items",
+    );
     if (resident.stay) {
       if (resident.f) label.textContent += " · Floor " + (resident.f + 1);
       btn(
@@ -7661,7 +7759,7 @@ function ui() {
   }
   if (selectedWall && selectedWall.id === sel) {
     p.hidden = false;
-    el("hint").hidden = true;
+
     p.replaceChildren();
     const label = document.createElement("strong");
     label.textContent =
@@ -7682,13 +7780,11 @@ function ui() {
   const roofPatch = roofSelection(v);
   if (roofPatch) {
     p.hidden = false;
-    el("hint").hidden = true;
+
     p.replaceChildren();
     const label = document.createElement("strong");
     label.textContent =
-      (!roofPatch.top && isDeck(v, roofPatch.f, roofPatch.t)
-        ? "Terrace"
-        : "Roof") +
+      (isDeck(v, roofPatch.f, roofPatch.t) ? "Terrace" : "Roof") +
       " · " +
       roofPatch.t.w +
       " × " +
@@ -7702,9 +7798,7 @@ function ui() {
       () =>
         togglePaper(
           true,
-          !roofPatch.top && isDeck(v, roofPatch.f, roofPatch.t)
-            ? "floor"
-            : "roof",
+          isDeck(v, roofPatch.f, roofPatch.t) ? "floor" : "roof",
         ),
       "Textures",
     );
@@ -7725,7 +7819,7 @@ function ui() {
   const selectedPart = currentDetail();
   if (selectedPart) {
     p.hidden = false;
-    el("hint").hidden = true;
+
     p.replaceChildren();
     const d = selectedPart,
       label = document.createElement("strong");
@@ -7761,7 +7855,7 @@ function ui() {
   }
   if (groupIds.size) {
     p.hidden = false;
-    el("hint").hidden = true;
+
     p.replaceChildren();
     const label = document.createElement("strong");
     label.textContent = groupIds.size + " selected";
@@ -7787,7 +7881,7 @@ function ui() {
     return;
   }
   p.hidden = !v;
-  el("hint").hidden = !!v;
+
   if (!v) return;
   p.replaceChildren();
   if (v.door) {
@@ -8056,12 +8150,65 @@ function thumb(t) {
   return url;
 }
 let thumbs = {};
+const dropMaterials = new Map(),
+  looseItems = new T.Group();
+world.add(looseItems);
+let itemGround;
+function renderDrops() {
+  itemGround = null;
+  looseItems.clear();
+  for (const { x, z, key } of m.drops || []) {
+    if (!groups.Items.includes(key)) continue;
+    if (!dropMaterials.has(key)) {
+      const map = new T.CanvasTexture(lootArt(key));
+      map.colorSpace = T.SRGBColorSpace;
+      map.magFilter = T.NearestFilter;
+      dropMaterials.set(
+        key,
+        new T.SpriteMaterial({ map, alphaTest: 0.3, toneMapped: false }),
+      );
+    }
+    const sprite = new T.Sprite(dropMaterials.get(key));
+    sprite.position.set(x, elevation(m, x, z) + 0.39, z);
+    sprite.scale.set(0.83, 0.83, 1);
+    looseItems.add(sprite);
+  }
+}
+function clearDrop(x, z) {
+  return (
+    !(m.drops || []).some((d) => d.x === x && d.z === z) &&
+    (itemGround ??= habitat(m)).clear(x, z, 0.16)
+  );
+}
+function placeDrop(e, key) {
+  const { x, z } = waterCell(terrainPoint(e));
+  if (!clearDrop(x, z)) return msg("Choose a free ground tile");
+  const before = state();
+  (m.drops ??= []).push({ id: uid(), key, x, z });
+  save(before, false);
+}
+function itemMenu(tiles) {
+  for (const key of groups.Items) {
+    const label = key[0].toUpperCase() + key.slice(1);
+    const b = btn(tiles, null, "Place " + label, () => choose(key), label);
+    b.dataset.t = key;
+    b.className = "dropItem";
+    b.prepend(lootArt(key));
+    b.onpointerdown = (e) => {
+      if (e.button) return;
+      choose(key);
+      drag = { kind: "dropItem", type: key };
+    };
+  }
+  $("footer").textContent = "Place on ground · E to pick up";
+}
 function tab(k) {
   choose(null);
   for (let a of $("nav").children)
     a.classList.toggle("on", a.textContent === k);
   let tiles = el("tiles");
   tiles.replaceChildren();
+  if (k === "Items") return itemMenu(tiles);
   if (k === "Doors") {
     $("footer").textContent = "";
     return doorLibrary(
@@ -8198,6 +8345,7 @@ Promise.all(
   for (const kit of await Promise.all([
     loader.loadAsync(hawkKit),
     loader.loadAsync(villagerKit),
+    loader.loadAsync(axeKit),
   ]))
     animals.add(...[...kit.scene.children]);
   let pendingDoors = false;
@@ -8226,7 +8374,7 @@ Promise.all(
   renderer.shadowMap.enabled = false;
   for (let k in groups) {
     btn($("nav"), null, k, () => tab(k), k);
-    for (let t of groups[k]) thumbs[t] = thumb(t);
+    if (k !== "Items") for (let t of groups[k]) thumbs[t] = thumb(t);
   }
   preview = false;
   renderer.shadowMap.enabled = true;
@@ -8248,6 +8396,7 @@ Promise.all(
   const mount = document.createElement("button");
   el("actions").prepend(mount);
   colony = colonyManager({
+    onFell,
     mount,
     canvas,
     world,

@@ -52,14 +52,14 @@ export function surfacePaint(b, f, kind) {
   if (!b[kind + "Texture"] && !b[kind + "Finishes"] && !(roof && plain))
     return plain;
   const source = roof
-    ? f === b.floors
+    ? f === b.floors && !b.sectionCovers?.[f]?.patches?.length
       ? parts(b, f - 1)
       : coverTiles(b, f)
     : parts(b, f);
   const grid = new Map(),
     border = new Map();
   for (const t of source) {
-    const terrace = roof && f < b.floors && isDeck(b, f, t);
+    const terrace = roof && isDeck(b, f, t);
     eachCell(t, (x, z) => {
       const key = x + ":" + z,
         texture = finishAt(b, kind, f, x, z);

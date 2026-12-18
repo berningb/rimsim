@@ -86,29 +86,29 @@ const { chromium } = require("playwright"),
     assert.equal((await data()).colony.minutes, stopped.colony.minutes);
     await click("speed:3");
     await click("tab:Pack");
-    await click("equip:bow");
+    await click("equip:axe");
     await click("tab:People");
     await click("control");
     await p.waitForTimeout(500);
     await p.keyboard.press("i");
     await p.waitForTimeout(340);
     await p.screenshot({ path: "packTest.png" });
-    await p.keyboard.press("2");
+    await p.keyboard.press("1");
     await p.keyboard.press("k");
     await p.waitForTimeout(400);
     m = await data();
-    assert.equal(m.npcs[0].sim.equipment, "hoe");
+    assert.equal(m.npcs[0].sim.equipment, "axe");
     await p.reload();
     await p.getByTitle("Manage colony").click();
     await click("person:1");
     await click("control");
     await p.waitForSelector("#pilotHud");
-    await p.keyboard.press("3");
+    await p.keyboard.press("2");
     await p.keyboard.press("k");
     await p.waitForTimeout(350);
     m = await data();
-    assert.equal(m.npcs[0].sim.equipment, "hoe");
-    assert.equal(m.npcs[1].sim.equipment, "bow");
+    assert.equal(m.npcs[0].sim.equipment, "axe");
+    assert.equal(m.npcs[1].sim.equipment, null);
     assert.equal(errors.length, 0);
     console.log(
       "PASS work orders, food production, pause, reload, and independent equipment",

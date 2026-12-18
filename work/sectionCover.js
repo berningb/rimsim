@@ -110,16 +110,28 @@ function subtract(a, t) {
   }
   return out;
 }
+// A crown has no upper walls. Use the actual top footprint for selection
+// and clipping, without inventing another storey.
+function stripsAt(b, f) {
+  return f === b.floors
+    ? parts(b, f - 1).map((t) => ({
+        ...t,
+        axis: t.w >= t.d ? "z" : "x",
+        side: 0,
+        exit: t.w >= t.d ? t.x : t.z,
+      }))
+    : setback(b, f);
+}
 export function coverKey(b, f, t) {
   if (!t) return stripKey(b, f, t);
-  const parent = setback(b, f).find((a) => same(a, t));
+  const parent = f < b.floors && setback(b, f).find((a) => same(a, t));
   if (parent) return stripKey(b, f, parent);
   const p = localRect(b, t);
   return [f, "rect", p.x, p.z, p.w, p.d].join(":");
 }
 export function coverTiles(b, f) {
-  if (f < 1 || f >= b.floors) return [];
-  const original = setback(b, f),
+  if (f < 1 || f > b.floors) return [];
+  const original = stripsAt(b, f),
     patches = b.sectionCovers?.[f]?.patches;
   if (!patches?.length) return original;
   const out = [];
@@ -151,15 +163,19 @@ function override(b, f, t) {
   if (!t || !sections) return undefined;
   const local = localRect(b, t);
   const match = sections.patches?.find((p) => encloses(p, local));
-  if (match) return match;
+  if (match || f === b.floors) return match;
   const parent = setback(b, f).find((a) => encloses(a, t));
   return parent ? sections[stripKey(b, f, parent)] : undefined;
 }
 export function isDeck(b, f, t) {
-  return override(b, f, t)?.terrace ?? !!b.terraces?.[f];
+  return override(b, f, t)?.terrace ?? (f < b.floors && !!b.terraces?.[f]);
 }
 export function coverStyle(b, f, t) {
-  return override(b, f, t)?.style ?? b.roofStyles?.[f] ?? "hip";
+  return (
+    override(b, f, t)?.style ??
+    (f === b.floors ? b.crown : b.roofStyles?.[f]) ??
+    "hip"
+  );
 }
 export function setCover(b, f, t, terrace, style) {
   const next = {
@@ -176,15 +192,19 @@ export function setCover(b, f, t, terrace, style) {
   } else {
     if (![t.x, t.z, t.w, t.d].every(Number.isFinite) || t.w <= 0 || t.d <= 0)
       return;
-    const strips = setback(b, f);
+    const strips = stripsAt(b, f);
     const active = strips.filter((a) => intersection(a, t));
     if (!active.length) return;
     const sections = { ...b.sectionCovers?.[f] };
     const local = localRect(b, t);
     const patches = (sections.patches ?? []).flatMap((p) => subtract(p, local));
-    if (active.length === 1 && same(active[0], t))
+    if (f < b.floors && active.length === 1 && same(active[0], t))
       sections[stripKey(b, f, active[0])] = next;
-    else
+    else if (
+      f !== b.floors ||
+      next.terrace ||
+      next.style !== (b.crown || "hip")
+    )
       for (const a of active)
         patches.push({ ...localRect(b, intersection(a, t)), ...next });
     if (patches.length) sections.patches = patches;
@@ -193,7 +213,7 @@ export function setCover(b, f, t, terrace, style) {
   }
 }
 function decks(b, f) {
-  if (f < 1 || f >= b.floors) return [];
+  if (f < 1 || f > b.floors) return [];
   return coverTiles(b, f).filter((t) => isDeck(b, f, t));
 }
 export function terraceRails(b, f) {
@@ -215,7 +235,7 @@ export function terraceRails(b, f) {
       d: t.d,
     })),
   ];
-  return railRuns({ ...b, plans, wings }, f);
+  return railRuns({ ...b, plans, wings }, f, f === b.floors ? [] : undefined);
 }
 function connected(a, b) {
   const dx = (a.w + b.w) / 2 - Math.abs(a.x - b.x),

@@ -33,16 +33,20 @@ function puppet(kind, parts, batch) {
         ? human.villager
         : pivots[kind === "hawk" ? "bird" : kind];
   for (const [key, point] of Object.entries(rest)) {
-    const parent = key.startsWith("tip")
-      ? "wing" + key.at(-1)
-      : key.startsWith("ear")
-        ? "head"
-        : (kind === "hare" && /fore|hind/.test(key)) ||
-            key.startsWith("leg") ||
-            key === "body"
-          ? null
-          : "body";
+    const parent =
+      key === "axe"
+        ? "armR"
+        : key.startsWith("tip")
+          ? "wing" + key.at(-1)
+          : key.startsWith("ear")
+            ? "head"
+            : (kind === "hare" && /fore|hind/.test(key)) ||
+                key.startsWith("leg") ||
+                key === "body"
+              ? null
+              : "body";
     const joint = (joints[key] = new T.Group());
+    if (key === "axe") joint.visible = false;
     joint.position.fromArray(point);
     if (parent) joint.position.sub(new T.Vector3().fromArray(rest[parent]));
     (parent ? joints[parent] : root).add(joint);
@@ -52,9 +56,12 @@ function puppet(kind, parts, batch) {
     .map(({ id, node, key, color }) => {
       const instance = batch.addInstance(id);
       batch.setColorAt(instance, color);
-      const matrix = new T.Matrix4()
-        .makeTranslation(...rest[key].map((x) => -x))
-        .multiply(node.matrix);
+      const matrix =
+        key === "axe"
+          ? node.matrix
+          : new T.Matrix4()
+              .makeTranslation(...rest[key].map((x) => -x))
+              .multiply(node.matrix);
       return { instance, matrix, joint: joints[key] };
     });
   const tmp = new T.Matrix4();
@@ -72,11 +79,16 @@ function puppet(kind, parts, batch) {
     },
     pose() {
       root.updateMatrixWorld();
-      for (const p of meshes)
+      for (const p of meshes) {
+        if (p.joint === joints.axe) {
+          batch.setVisibleAt(p.instance, visible && p.joint.visible);
+          if (!p.joint.visible) continue;
+        }
         batch.setMatrixAt(
           p.instance,
           tmp.multiplyMatrices(p.joint.matrixWorld, p.matrix),
         );
+      }
     },
   };
 }
@@ -539,11 +551,17 @@ export function createWildlife(
     return frame;
   }
   function animateFrame(a, frame, dt, actions = {}) {
+    a.j.axe.visible =
+      !!actions.chopping &&
+      frame.ladder == null &&
+      !frame.sitting &&
+      !(frame.swim > 0.1);
     if (frame.ladder != null) ladderPose(a, frame.clock, frame.ladder);
     else if (frame.sitting) seatedPose(a, frame.clock, frame.sitting);
     else
       controlledPose(a, frame.clock, dt, frame.speed, frame.height, frame.vy, {
         swing: actions.swing || 0,
+        chopping: a.j.axe.visible,
         block: actions.block || 0,
         swim: frame.swim,
       });
@@ -647,6 +665,7 @@ export function createWildlife(
       if (!a.ready) continue;
       if (a.npc) a.root.rotation.x = 0;
       if (a !== player?.actor) {
+        if (a.npc) a.j.axe.visible = false;
         if (
           live &&
           a.npc &&
@@ -666,7 +685,10 @@ export function createWildlife(
               const swing = ["plant", "harvest", "chop", "hunt"].includes(task)
                 ? (colony.elapsed * 1.4) % 1
                 : 0;
-              animateFrame(a, frame, delta, { swing });
+              animateFrame(a, frame, delta, {
+                swing,
+                chopping: task === "chop",
+              });
               if (task === "rest" || task === "eat") {
                 const seat = a.actions.targets.find(
                   (q) =>

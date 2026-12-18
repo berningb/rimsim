@@ -148,6 +148,29 @@ function combat(j, swing, block) {
   }
 }
 
+// Keep the grip fixed as the wrist turns the cutting edge into the trunk.
+function chop(j, swing) {
+  const lift = smooth(swing / 0.27);
+  const strike = smooth((swing - 0.27) / 0.18);
+  const settle = smooth((swing - 0.52) / 0.48);
+  const raised = lift - strike;
+  const reach = strike - settle;
+  j.armR.rotation.set(
+    -0.48 - 2.45 * raised - 1.27 * reach,
+    0,
+    -0.13 - 0.1 * raised + 0.15 * reach,
+  );
+  j.axe.rotation.x = 2.22 + 0.14 * raised + 0.36 * reach;
+  j.armL.rotation.set(-0.35 - 0.72 * raised + 0.76 * reach, 0, 0.22);
+  j.body.rotation.set(
+    -0.09 * raised + 0.23 * reach,
+    -0.27 * raised + 0.26 * reach,
+    0,
+  );
+  j.head.rotation.set(0.08 * raised - 0.17 * reach, -j.body.rotation.y, 0);
+  j.body.position.y -= 0.035 * reach;
+}
+
 function swimming(a, t, dt, speed, height, weight) {
   const { j, root } = a;
   const pace = smooth(speed / 1.65);
@@ -190,7 +213,7 @@ export function controlledPose(
   speed,
   height,
   verticalSpeed,
-  { swing = 0, block = 0, swim = 0 } = {},
+  { swing = 0, block = 0, swim = 0, chopping = false } = {},
 ) {
   const flying = height > 0.001 || verticalSpeed > 0.1;
   const run = smooth((speed - 1.65) / 2.75);
@@ -208,7 +231,8 @@ export function controlledPose(
   const air = flying ? smooth(height / 0.24) : 0;
   const rise = Math.tanh(verticalSpeed * 0.43);
   pose(a, t, a.phase, a.gait, run, 0, 0, height, air, rise, land);
-  if (swing || block) combat(a.j, swing, block);
+  if (chopping) chop(a.j, swing);
+  else if (swing || block) combat(a.j, swing, block);
   if (swim) swimming(a, t, dt, speed, height, swim);
 }
 
@@ -240,10 +264,16 @@ export function seatedPose(a, t, weight = 1) {
   const { j } = a;
   const u = t + (a.seed ?? 0);
   pose(a, t, 0, 0, 0, 0, 0, -0.5025 * weight, 0, 0, 0);
-  j.legL.rotation.x = j.legR.rotation.x = -PI / 2 * weight;
+  j.legL.rotation.x = j.legR.rotation.x = (-PI / 2) * weight;
   j.body.position.y -= 0.079 * weight;
   blend(j.body.rotation, weight, 0.056 + 0.009 * sin(3 * u), 0, 0);
-  blend(j.head.rotation, weight, -0.064 + 0.03 * sin(2 * u), 0.23 * sin(0.86 * u), 0);
+  blend(
+    j.head.rotation,
+    weight,
+    -0.064 + 0.03 * sin(2 * u),
+    0.23 * sin(0.86 * u),
+    0,
+  );
   blend(j.armL.rotation, weight, -1.25, 0, -0.31);
   blend(j.armR.rotation, weight, -1.25, 0, 0.31);
 }

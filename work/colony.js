@@ -1,6 +1,14 @@
 import { createColonyUI } from "./colonyUI.js";
 import { createFields } from "./fields.js";
-import { initColony, tickColony, manualJob } from "./colonySim.js";
+import {
+  initColony,
+  tickColony,
+  manualJob,
+  initPerson,
+  moveItem,
+  equip,
+  advanceChop,
+} from "./colonySim.js";
 import { elevation } from "./terrainEdit.js";
 import { waterCell } from "./waterBrush.js";
 const trees = new Set(["pine", "tree", "fir", "maple"]);
@@ -34,6 +42,7 @@ export function colonyManager(api) {
     active = false;
   const skips = new Map();
   const ctx = {
+    onFell: api.onFell,
     positions: new Map(),
     goals: new Map(),
     beds: [],
@@ -128,6 +137,8 @@ export function colonyManager(api) {
   }
   function refresh() {
     const { m, pilot } = view();
+    const n = pilot && m.npcs?.find((n) => n.id === pilot.id);
+    if (n) initPerson(m, n);
     ui(m, {
       controlled: pilot?.id ?? null,
       tool,
@@ -139,7 +150,7 @@ export function colonyManager(api) {
       newGame = !m.colony;
     const before = state();
     m.npcs ??= [];
-    const c = initColony(m);
+    const c = newGame ? (m.colony = { store: { x: 0, z: 0 } }) : initColony(m);
     c.enabled = true;
     c.speed ||= 1;
     const terrain = api.habitat();
@@ -164,7 +175,7 @@ export function colonyManager(api) {
       const site = open();
       if (!site) {
         delete m.colony;
-        for (const n of m.npcs) delete n.sim;
+
         notify("Pan to open, level ground to start a colony");
         return;
       }
@@ -198,11 +209,20 @@ export function colonyManager(api) {
     marks();
     refresh();
   }
+  function inventory(id, forceOpen = false) {
+    const { m } = view();
+    const n = m.npcs?.find((n) => n.id === id);
+    if (!n) return false;
+    initPerson(m, n);
+    refresh();
+    ui.inventory(id, forceOpen);
+    return true;
+  }
   function dispatch(action, value, id) {
     const { m, pilot } = view(),
       c = m.colony;
     if (action === "start") return start();
-    if (!c) return;
+    if (!c?.enabled && !["equip", "eat"].includes(action)) return;
     const n = m.npcs.find((v) => v.id === id),
       s = n?.sim;
     if (action === "stop") {
@@ -235,7 +255,8 @@ export function colonyManager(api) {
       save(before, false);
     }
     if (action === "priority" && s) s.priority[value.job] = value.level;
-    if (action === "equip" && s) s.equipment = value;
+    if (action === "equip" && s && !equip(s, value))
+      notify("Tool missing from pack");
     if (action === "eat" && s) {
       const k = s.inventory.meat ? "meat" : s.inventory.grain ? "grain" : null;
       if (!k) notify("No food in this pack");
@@ -245,12 +266,17 @@ export function colonyManager(api) {
         s.hunger = Math.min(100, s.hunger + 45);
       }
     }
-    if (action === "deposit" && s) {
+    if (["deposit", "take", "storeItem"].includes(action) && s) {
       context();
       const p = ctx.positions.get(id) ?? n;
       if (distance(p, c.store) > 1.5 || p.f)
         notify("Move closer to the stockpile");
-      else
+      else if (action === "take") {
+        if (!moveItem(c.stock, s.inventory, value)) notify("Out of stock");
+      } else if (action === "storeItem") {
+        if (!moveItem(s.inventory, c.stock, value))
+          notify("Item missing from pack");
+      } else
         for (const k of ["wood", "grain", "meat"]) {
           c.stock[k] += s.inventory[k];
           s.inventory[k] = 0;
@@ -361,17 +387,24 @@ export function colonyManager(api) {
   );
   function keyboard(e) {
     const { m, pilot } = view();
-    if (!m.colony?.enabled || e.repeat || e.ctrlKey || e.metaKey || e.altKey)
-      return false;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return false;
     if (e.code === "Escape" && tool) {
       tool = null;
       refresh();
       return true;
     }
-    if (e.code === "KeyI") {
-      refresh();
-      ui.inventory(pilot?.id ?? api.selected() ?? m.npcs[0]?.id);
+    if (e.code === "Tab" && !e.shiftKey) {
+      const id = pilot?.id ?? api.selected();
+      if (id == null || !inventory(id)) return false;
+      e.preventDefault();
       return true;
+    }
+    if (e.code === "KeyI") {
+      return inventory(
+        pilot?.id ??
+          api.selected() ??
+          (m.colony?.enabled ? m.npcs[0]?.id : null),
+      );
     }
     if (pilot && /^Digit[123]$/.test(e.code)) {
       dispatch("equip", ["axe", "hoe", "bow"][+e.key - 1], pilot.id);
@@ -383,7 +416,6 @@ export function colonyManager(api) {
     const { m, pilot } = view();
     if (
       !pilot ||
-      !m.colony?.enabled ||
       pilot.actions.nav.floor ||
       pilot.actions.nav.route ||
       pilot.actions.nav.seat
@@ -397,8 +429,15 @@ export function colonyManager(api) {
       z: pilot.actor.z,
       inside: pilot.inside,
     });
+    if (ctx.chopping?.id === pilot.id) return "Chopping";
     const result = manualJob(m, n, ctx, execute);
     if (result && execute) {
+      if (dirty) {
+        dirty = false;
+        view().wildlife.invalidateRoutes();
+        render();
+      }
+      pilot.chopping = !!ctx.chopping;
       pilot.swing = 0.001;
       persist();
       marks();
@@ -413,6 +452,7 @@ export function colonyManager(api) {
     prev = now;
     if (!wildlife || document.hidden || busy || stroke) return;
     if (m !== lastMap) {
+      if (lastMap) ctx.chopping = null;
       lastMap = m;
       tool = null;
       skips.clear();
@@ -423,6 +463,23 @@ export function colonyManager(api) {
       }
       marks();
       refresh();
+    }
+    if (ctx.chopping) {
+      context();
+      if (pilot?.actions.nav.route || pilot?.actions.nav.seat)
+        ctx.chopping = null;
+      const swinging = advanceChop(m, ctx, dt);
+      if (pilot) {
+        pilot.chopping = swinging;
+        if (swinging && !pilot.swing) pilot.swing = 0.001;
+      }
+      if (dirty && !m.colony?.enabled) {
+        dirty = false;
+        wildlife.invalidateRoutes();
+        render();
+        persist();
+        refresh();
+      }
     }
     if (!m.colony?.enabled) {
       if (active) refresh();
@@ -464,6 +521,7 @@ export function colonyManager(api) {
     if (view().m.colony?.enabled && !view().busy) persist();
   });
   return {
+    inventory,
     keyboard,
     manual,
     furnishings,

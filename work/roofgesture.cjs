@@ -8,7 +8,14 @@ const point = (x, z) => [
   viewport.width / 2 + 134 + 36 * x,
   viewport.height / 2 + 36 * z,
 ];
-const seed = { name: "Studio", b: [], p: [], mods: {}, offsets: {} };
+const seed = {
+  mapId: "fixture",
+  name: "Studio",
+  b: [],
+  p: [],
+  mods: {},
+  offsets: {},
+};
 (async () => {
   const browser = await chromium.launch({
     args: ["--enable-unsafe-swiftshader"],
@@ -125,14 +132,17 @@ const seed = { name: "Studio", b: [], p: [], mods: {}, offsets: {} };
       await keyboard.press("t");
       await page.locator("#layers select").selectOption("6");
       await page.waitForTimeout(300);
-      for (const [name, coords, span] of [
-        ["deck", point(0.5, 4.5), /12 × 2/],
-        ["roof", point(0.5, 1.5), /6 × 4/],
+      for (const [name, coords] of [
+        ["deck", point(0.5, 4.5)],
+        ["roof", point(0.5, 1.5)],
       ]) {
         await mouse.click(...coords);
         assert.match(await dims(name + "-cell"), /1 × 1/);
         await mouse.dblclick(...coords);
-        assert.match(await dims(name + "-all"), span);
+        // A double-click selects the entire building, clearing the single-tile patch.
+        assert.equal(await dims(name + "-all"), "");
+        assert.equal(await page.locator("#floorUI").isVisible(), true);
+        assert.match(await page.locator("#selection").innerText(), /Cottage/i);
         await keyboard.press("Escape");
       }
       assert.deepEqual(await data(), seed);
@@ -212,6 +222,62 @@ const seed = { name: "Studio", b: [], p: [], mods: {}, offsets: {} };
           else assert.equal(removed.length, 1);
         },
       );
+
+    for (const floors of [1, 2]) {
+      seed.b = [
+        {
+          id: "house",
+          type: "cottage",
+          x: 0,
+          z: 0,
+          r: 0,
+          w: 20,
+          d: 20,
+          floors,
+          ...(floors === 2
+            ? {
+                plans: [
+                  { dx: 0, dz: 0, w: 20, d: 20 },
+                  { dx: -7.5, dz: -7.5, w: 5, d: 5 },
+                ],
+              }
+            : {}),
+        },
+      ];
+      await run("corner" + floors, async () => {
+        await mouse.move(1000, 300);
+        await mouse.down({ button: "middle" });
+        await mouse.move(1068, 450, { steps: 4 });
+        await mouse.up({ button: "middle" });
+        await page.waitForTimeout(550);
+        await drag([1204, 712], [1312, 856]);
+        assert.match(await dims("corner" + floors), /4 × 5/);
+        await page.locator("#floorCover [data-cover=terrace]").click();
+        await page.waitForTimeout(400);
+        const b = (await data()).b[0];
+        console.log(JSON.stringify(b.sectionCovers));
+        assert.equal(
+          coverTiles(b, 1)
+            .filter((t) => isDeck(b, 1, t))
+            .reduce((s, t) => s + t.w * t.d, 0),
+          20,
+        );
+        await shot("deck" + floors);
+        await page.getByTitle("Raise section").click();
+        await page.waitForTimeout(450);
+        const n = (await data()).b[0];
+        console.log(
+          n.plans,
+          n.floors,
+          await page.locator("#msg").textContent(),
+        );
+        assert.equal(n.floors, 2);
+        assert.deepEqual(
+          [n.plans[1], ...(n.wings || [])].map((t) => t.d * t.w),
+          floors === 1 ? [20] : [25, 20],
+        );
+      });
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

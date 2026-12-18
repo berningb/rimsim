@@ -107,10 +107,6 @@ export function installEdges({
         <path stroke="#fffef8" stroke-width="9"/>
         <path stroke="#078265" stroke-width="5"/>
       </g>
-      <g data-handle>
-        <circle r="11" fill="#08765c" stroke="#fffef8" stroke-width="2.5"/>
-        <path d="M-6 0H6 M-3 -3L-6 0L-3 3 M3 -3L6 0L3 3" stroke="white" stroke-width="1.7" stroke-linejoin="round"/>
-      </g>
     </svg>
     <div style="position:absolute;transform:translate(-50%,-100%);display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:11px;background:#164b40;color:#fffef8;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 2px 4px #21392a33">
       <svg style="width:13px;height:15px" viewBox="0 0 14 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="1" width="10" height="16" rx="5"/><path d="M7 4v4" stroke-linecap="round"/></svg>
@@ -119,7 +115,7 @@ export function installEdges({
   canvas.after(layer);
   const guide = layer.querySelector("[data-guide]");
   const strokes = layer.querySelectorAll("[data-stroke] path");
-  const handle = layer.querySelector("[data-handle]");
+
   const label = layer.lastElementChild;
   let hover = null,
     panePress = null,
@@ -134,11 +130,6 @@ export function installEdges({
     layer.style.display = "none";
     delete canvas.dataset.edgeCursor;
     canvas.style.removeProperty("--edge-cursor");
-  }
-  function onHandle(e) {
-    return (
-      hover && Math.hypot(e.clientX - hover.cx, e.clientY - hover.cy) <= 13
-    );
   }
   function paint(h, delta = 0) {
     const { origin, tx, ty, nx, ny, start, width } = h;
@@ -191,10 +182,6 @@ export function installEdges({
     guide.setAttribute("d", guides);
     for (const stroke of strokes)
       stroke.setAttribute("d", `M${ax + x} ${ay + y}L${bx + x} ${by + y}`);
-    handle.setAttribute(
-      "transform",
-      `translate(${h.cx} ${h.cy}) rotate(${angle})`,
-    );
     label.style.left = clamp(h.cx, 60, innerWidth - 60) + "px";
     label.style.top = (h.cy > 52 ? h.cy - 17 : h.cy + 43) + "px";
     label.firstElementChild.style.display = drag ? "none" : "";
@@ -246,7 +233,7 @@ export function installEdges({
         !(e.deltaY || (e.shiftKey && e.deltaX))
       )
         return clear();
-      const h = onHandle(e) ? hover : find(e);
+      const h = find(e);
       if (!h) return;
       intercept(e);
       if (e.shiftKey) return find(e);

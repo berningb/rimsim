@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initColony, tickColony, manualJob } from "./colonySim.js";
+import { initColony, tickColony, manualJob, advanceChop } from "./colonySim.js";
 
 function setup(count = 1) {
   const m = {
@@ -37,6 +37,7 @@ function setup(count = 1) {
 
 test("one worker per designated target, even after switching control", () => {
   const { m, c, n, ctx, tick } = setup(2);
+  m.npcs[1].sim.inventory.axe = 1;
   assert.equal(tick(), undefined);
   c.chop.push("t");
   assert.equal(tick(), "chop");
@@ -139,6 +140,8 @@ test("manual prompt is read only and E uses range and the same inventory", () =>
   assert.match(manualJob(m, n, ctx), /chop/i);
   assert.deepEqual(m, before);
   manualJob(m, n, ctx, true);
+  assert.equal(s.inventory.wood, 0);
+  advanceChop(m, ctx, 2);
   assert.ok(s.inventory.wood > 0);
   const total = c.stock.wood + s.inventory.wood;
   ctx.positions.set(n.id, c.store);

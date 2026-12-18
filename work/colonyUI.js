@@ -4,6 +4,8 @@ import {
   Moon,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   X,
   UsersRound,
   ListChecks,
@@ -55,6 +57,7 @@ const styles = `
 #colonyUI .label:first-child {margin-top:0}
 #colonyUI .note {font-size:12px;line-height:1.45;color:#53675e;margin-top:7px}
 #colonyUI .news {padding:7px 10px;background:#fbefcf;color:#634617;font-size:12px;overflow-wrap:anywhere}
+#colonyUI .news:empty {display:none}
 #colonyUI .list {display:grid;gap:4px;max-height:186px;overflow:auto;scrollbar-width:thin}
 #colonyUI .person {justify-content:flex-start;width:100%;height:34px;padding:0 8px;gap:8px;min-width:0}
 #colonyUI .person b {max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -63,9 +66,23 @@ const styles = `
 #colonyUI .needs {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:9px 0 4px}
 #colonyUI .needs div {display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px;font-size:12px}
 #colonyUI .needs i {grid-column:1/-1;width:100%;margin:0;height:6px;border-radius:5px;background:linear-gradient(to right,var(--tone) var(--val),#e4e6db var(--val))}
-#colonyUI .slot {display:flex;align-items:center;gap:4px;justify-content:center;flex-direction:column;height:50px;border-radius:9px;font-size:12px}
+#colonyUI .slot {display:flex;align-items:center;gap:3px;justify-content:center;flex-direction:column;height:52px;border-radius:9px;font-size:12px}
 #colonyUI .slot b {display:flex;align-items:center;gap:6px;font-size:14px}
 #colonyUI .slot svg {color:#8a5b24}
+#colonyUI button.slot {background:#e7f0e6;border-color:#b6cbb8}
+#colonyUI button.slot[aria-pressed=true] {background:var(--green);border-color:var(--green);color:white}
+#colonyUI button.slot[aria-pressed=true] svg {color:#ffda8e}
+#colonyUI .slot:disabled {background:transparent;border:1px dashed #b6c3b8;color:#63726a;opacity:1}
+#colonyUI .who {display:flex;align-items:center;gap:6px}
+#colonyUI .who b {flex:1;text-align:center;font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#colonyUI .who button {background:#edf0e7}
+#colonyUI .who button:hover {background:#dde7d8}
+#colonyUI .transfer {display:grid;grid-template-columns:1fr auto auto auto auto;align-items:center;gap:4px;font-size:12px;text-align:center}
+#colonyUI .transfer span {display:flex;align-items:center;gap:5px}
+#colonyUI .transfer b {font-size:11px;color:#53675e}
+#colonyUI .transfer button {height:28px;padding:0 6px}
+#colonyUI .transfer button:enabled:hover {background:var(--green);color:white}
+#colonyUI .compact {overflow:auto}
 #colonyUI .matrix {display:grid;grid-template-columns:minmax(0,1fr) repeat(4, minmax(0,44px));align-items:center;gap:4px;font-size:12px}
 #colonyUI .matrix b {text-align:center;font-size:11px}
 #colonyUI .matrix span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -95,6 +112,8 @@ body:has(#weatherPanel:not([hidden])) #colonyUI:not(.pilot) {visibility:hidden}
 const jobs = { chop: "Chop", farm: "Farm", hunt: "Hunt", haul: "Haul" };
 const equipment = { axe: Axe, hoe: Sprout, bow: BowArrow };
 const resources = { wood: Logs, grain: Wheat, meat: Ham };
+const items = { ...equipment, ...resources };
+const itemName = (key) => key[0].toUpperCase() + key.slice(1);
 const tabs = {
   People: UsersRound,
   Work: ListChecks,
@@ -206,50 +225,97 @@ export function createColonyUI(mount, dispatch, icon) {
       "</div>"
     );
   }
-  function slots(stock) {
+  function picker() {
+    if (pilot != null || !people.length) return "";
+    const person = current();
+    const index = people.indexOf(person);
+    const step = (delta, img, hint) =>
+      people.length > 1
+        ? button(
+            "person:" + ((index + delta + people.length) % people.length),
+            icon(img),
+            title(hint),
+          )
+        : "";
+    return `<div class="who">${step(-1, ChevronLeft, "Previous villager")}<b>${esc(person.sim.name)}</b>${step(1, ChevronRight, "Next villager")}</div>`;
+  }
+  function transfers(sim) {
     return (
-      '<div class="grid">' +
-      Object.entries(resources)
-        .map(
-          ([key, img]) =>
-            `<div class="slot tile"><b>${icon(img)}${esc(stock[key] ?? 0)}</b>${key[0].toUpperCase() + key.slice(1)}</div>`,
-        )
+      label("Shared stockpile") +
+      '<div class="transfer"><span>Item</span><b>Stock</b><b></b><b></b><b>Pack</b>' +
+      Object.entries(items)
+        .map(([key, img]) => {
+          const stock = colony.stock[key] ?? 0;
+          const count = sim?.inventory[key] ?? 0;
+          const move = (action, text, amount) =>
+            button(
+              action + ":" + key,
+              text,
+              title(text + " one " + key) + (sim && amount ? "" : " disabled"),
+              "tile",
+            );
+          return (
+            `<span>${icon(img)}${itemName(key)}</span><strong>${esc(stock)}</strong>` +
+            move("take", "Take", stock) +
+            move("storeItem", "Store", count) +
+            `<strong>${sim ? esc(count) : "–"}</strong>`
+          );
+        })
         .join("") +
-      "</div>"
+      "</div>" +
+      note("Move near the stockpile to transfer one item at a time.")
     );
   }
   function tools(sim, compact = false) {
     return (
       '<div class="grid">' +
       Object.entries(equipment)
-        .map(([key, img], i) =>
-          button(
+        .map(([key, img], i) => {
+          const held = sim.equipment === key;
+          const count = sim.inventory[key] ?? 0;
+          const hint = held ? "Unequip " : count ? "Equip " : "Missing ";
+          return button(
             "equip:" + key,
-            (pilot != null ? i + 1 + " " : "") +
-              icon(img) +
-              (compact ? "" : key[0].toUpperCase() + key.slice(1)),
-            pressed(sim.equipment === key) + " " + title("Equip " + key),
-            "tile",
-          ),
-        )
+            compact
+              ? i + 1 + " " + icon(img)
+              : `<b>${icon(img)}${esc(count + (held ? 1 : 0))}</b>${itemName(key)}${held ? " · Held" : ""}`,
+            pressed(held) +
+              " " +
+              title(hint + key + " · " + count + " in pack") +
+              (held || count ? "" : " disabled"),
+            compact ? "tile" : "slot tile",
+          );
+        })
         .join("") +
       (compact
-        ? button("pack", icon(Backpack) + " I", title("Inventory (I)"), "tile")
-        : "") +
+        ? button(
+            "pack",
+            icon(Backpack) + " Tab",
+            title("Inventory (Tab or I)"),
+            "tile",
+          )
+        : Object.entries(resources)
+            .map(
+              ([key, img]) =>
+                `<div class="slot tile"><b>${icon(img)}${esc(sim.inventory[key] ?? 0)}</b>${itemName(key)}</div>`,
+            )
+            .join("")) +
       "</div>"
     );
   }
   function inventory(sim) {
     return (
       needs(sim) +
-      label("Equipment") +
+      label("Backpack") +
       tools(sim) +
-      label("Inventory") +
-      slots(sim.inventory) +
+      note("Select a tool to equip it. Select the held tool to put it away.") +
       '<div class="row">' +
       button("eat", icon(Utensils) + "Eat", "", "tile") +
-      button("deposit", icon(Warehouse) + "Deposit", "", "tile") +
-      "</div>"
+      (active()
+        ? button("deposit", icon(Warehouse) + "Store supplies", "", "tile")
+        : "") +
+      "</div>" +
+      (active() ? transfers(sim) : "")
     );
   }
   function villagers() {
@@ -259,7 +325,7 @@ export function createColonyUI(mount, dispatch, icon) {
         "Place a villager from the asset library to join your colony.",
       );
     const { sim, stay } = person;
-    if (page === "Pack") return roster() + inventory(sim);
+    if (page === "Pack") return picker() + inventory(sim);
     return (
       roster() +
       needs(sim) +
@@ -328,10 +394,10 @@ export function createColonyUI(mount, dispatch, icon) {
     );
   }
   function stores() {
-    const { plots, chop, hunt, stock, store } = colony;
+    const { plots, chop, hunt, store } = colony;
     return (
-      label("Shared stockpile") +
-      slots(stock) +
+      picker() +
+      transfers(current()?.sim) +
       button(
         "tool:store",
         icon(MapPin) +
@@ -356,10 +422,21 @@ export function createColonyUI(mount, dispatch, icon) {
   }
 
   function contents() {
+    const news = `<div class="news" role="status">${esc(notice || "")}</div>`;
+    if (!active() && pilot == null && pack && current())
+      return (
+        bar(icon(Backpack) + "Inventory") +
+        news +
+        '<div class="body">' +
+        picker() +
+        inventory(current().sim) +
+        "</div>"
+      );
     if (pilot != null) {
       const sim = current().sim;
       return pack
         ? bar(icon(Backpack) + esc(sim.name) + " · Inventory") +
+            news +
             '<div class="body">' +
             inventory(sim) +
             "</div>"
@@ -383,9 +460,6 @@ export function createColonyUI(mount, dispatch, icon) {
         ) +
         "</div>"
       );
-    const news = notice
-      ? `<div class="news" role="status">${esc(notice)}</div>`
-      : "";
     if (mini) return clock() + news;
     const nav = Object.entries(tabs)
       .map(([name, img]) =>
@@ -437,8 +511,7 @@ export function createColonyUI(mount, dispatch, icon) {
     while (node.childNodes.length > children.length) node.lastChild.remove();
   }
   function draw() {
-    panel.hidden =
-      pilot != null ? !active() || !people.some((p) => p.id === pilot) : !open;
+    panel.hidden = pilot != null ? !people.some((p) => p.id === pilot) : !open;
     panel.classList.toggle("pilot", pilot != null);
     mount.setAttribute("aria-expanded", String(open));
     mount.classList.toggle("active", open || !!active());
@@ -451,8 +524,8 @@ export function createColonyUI(mount, dispatch, icon) {
     refreshChildren(panel, template.content);
   }
   function hide() {
-    if (pilot != null) pack = false;
-    else {
+    pack = false;
+    if (pilot == null) {
       open = false;
       mini = false;
       if (tool) dispatch("tool", null);
@@ -531,11 +604,15 @@ export function createColonyUI(mount, dispatch, icon) {
     notice = state.notice;
     draw();
   }
-  sync.inventory = (id) => {
+  sync.inventory = (id, forceOpen = false) => {
+    const same = current()?.id === id;
     selected = id;
     if (pilot != null) pack = !pack;
     else {
-      open = !(open && !mini && page === "Pack");
+      open =
+        forceOpen ||
+        !(same && open && !mini && (active() ? page === "Pack" : pack));
+      pack = !active() && open;
       mini = false;
       page = "Pack";
     }
