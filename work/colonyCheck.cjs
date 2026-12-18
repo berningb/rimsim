@@ -93,6 +93,16 @@ const { chromium } = require("playwright"),
     await p.keyboard.press("i");
     await p.waitForTimeout(340);
     await p.screenshot({ path: "packTest.png" });
+    const sheet = p.locator("#characterSheet");
+    await sheet.locator("[data-tab='3']").click();
+    assert.equal(await sheet.locator("[data-person]").count(), 5);
+    const job = sheet.locator("[data-job=farm]").nth(2);
+    const old = (await data()).npcs[2].sim.priority.farm;
+    await job.click();
+    assert.equal((await data()).npcs[2].sim.priority.farm, (old + 1) % 5);
+    await sheet.screenshot({ path: "workPreview.png" });
+    await sheet.locator("[data-tab='2']").click();
+    await sheet.screenshot({ path: "planPreview.png" });
     await p.locator("#characterSheet [data-tab='4']").click();
     assert.ok(await p.locator("#characterSheet .cs-stock").isVisible());
     await p.locator("#characterSheet [data-tab='0']").click();
@@ -106,7 +116,7 @@ const { chromium } = require("playwright"),
     await click("person:1");
     await click("control");
     await p.waitForSelector("#pilotHud");
-    await p.keyboard.press("2");
+    await p.keyboard.press("1");
     await p.keyboard.press("k");
     await p.waitForTimeout(350);
     m = await data();

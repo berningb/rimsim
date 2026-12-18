@@ -3813,6 +3813,7 @@ let altHeld = false,
   hoverTimer,
   hoveredId = null;
 function setAlt(on) {
+  if (on && selectedNpc()) return;
   if (on && terrain.active()) return;
   if (on && brush.active()) return;
   if (altHeld === on) return;
@@ -5484,6 +5485,7 @@ function playFrame(now) {
       block: p.block,
     },
   );
+  if (a.impact > 8.8) colony.landing(a.impact);
   p.jump = false;
   cx = a.x;
   cz = a.z;
@@ -5568,6 +5570,25 @@ function leaveNpc() {
   else render();
 }
 el("leaveNpc").onclick = leaveNpc;
+window.addEventListener(
+  "wheel",
+  (e) => {
+    if (
+      e.altKey &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      (e.target === canvas || e.target.closest?.("#quickbar")) &&
+      !el("maps").open &&
+      !$("dialog").open &&
+      colony?.cycleSlot(e.deltaY || e.deltaX)
+    ) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  },
+  { capture: true, passive: false },
+);
 for (const event of ["keydown", "keyup"])
   window.addEventListener(
     event,
@@ -5592,7 +5613,7 @@ for (const event of ["keydown", "keyup"])
             }
             return;
           }
-          if (pilot && /^Digit[123]$/.test(e.code)) colony.keyboard(e);
+          if (/^Digit[1-5]$/.test(e.code)) colony.keyboard(e);
         }
         e.stopImmediatePropagation();
         return;
@@ -5641,7 +5662,7 @@ for (const event of [
       if (
         !pilot ||
         colony?.sheetOpen ||
-        e.target.closest?.("#pilotHud,#colonyUI")
+        e.target.closest?.("#pilotHud,#colonyUI,#quickbar")
       )
         return;
       e.stopImmediatePropagation();
@@ -7675,6 +7696,7 @@ function roofButtons(dots, b, patch) {
   }
 }
 function ui() {
+  colony?.updateBar();
   refreshPaper();
   back.disabled = !history.length;
   next.disabled = !redo.length;

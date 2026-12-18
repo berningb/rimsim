@@ -1,15 +1,18 @@
+import { slots as inventorySlots } from "./quickbar.js";
+import { createAnatomy } from "./anatomy.js";
+import { createFullTabs } from "./fullTabs.js";
 import { lootArt } from "./lootArt.js";
 import { portrait } from "./portrait.js";
 
 const tools = ["axe", "hoe", "bow"];
-const items = [...tools, "wood", "grain", "meat"];
+
 const jobs = {
   chop: "Woodcutting",
   farm: "Farming",
   hunt: "Hunting",
   haul: "Hauling",
 };
-const modes = ["any", "work", "sleep", "free"];
+
 const cap = (key) => key[0].toUpperCase() + key.slice(1);
 const repeat = (n, fn) => Array.from({ length: n }, (_, i) => fn(i)).join("");
 const css = `
@@ -55,7 +58,7 @@ const css = `
   background:linear-gradient(135deg,#272735,#1d1d24); border:1px solid #484855;
   padding:7px; box-shadow:0 0 0 2px #13131a;display:flex;flex-direction:column;gap:10px;min-width:0;
 }
-#characterSheet .cs-pack,#characterSheet .cs-tools,#characterSheet .cs-hours{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+#characterSheet .cs-pack{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
 #characterSheet .cs-slot {
   position:relative; padding:0; aspect-ratio:1; min-height:0; background:linear-gradient(135deg,#171925,#2f3340);
   border:1px solid #5b6072; border-radius:3px;
@@ -63,7 +66,13 @@ const css = `
 }
 #characterSheet canvas {image-rendering:pixelated;pointer-events:none;max-width:100%}
 #characterSheet .cs-slot canvas {width:78%;height:auto;filter:drop-shadow(0 2px 1px #0a0816)}
+#characterSheet .cs-slot:disabled{pointer-events:auto;cursor:default}
 #characterSheet .cs-slot[data-key] {touch-action:none;cursor:grab}
+#characterSheet .cs-pack button:nth-child(-n+5) {border-color:#be8e4f}
+#characterSheet .cs-pack button:nth-child(-n+5)::before {content:counter(hot);counter-increment:hot;position:absolute;top:2px;left:4px;color:#ffd699;font-size:11px}
+#characterSheet .cs-pack {counter-reset:hot}
+#characterSheet .cs-pack .cs-inhand::after {content:"Held";font-size:11px;position:absolute;bottom:0;left:1px;background:#604322;color:#ffdf99;padding:0 4px}
+#characterSheet .cs-pack .cs-inhand canvas {opacity:.52}
 #characterSheet .cs-slot b {position:absolute;right:5px;bottom:1px;color:#ffcf7a;text-shadow:1px 1px #000,-1px -1px #000}
 #characterSheet .cs-center {background:radial-gradient(ellipse at 50% 28%,#535567,#30323f 48%,#272834);align-items:center; padding:12px}
 #characterSheet .cs-name{color:#fee4af;font:bold 24px Georgia;overflow-wrap:anywhere;text-align:center}
@@ -71,7 +80,6 @@ const css = `
 #characterSheet .cs-portrait canvas {position:absolute;width:100%;height:100%;object-fit:contain}
 #characterSheet .cs-divider {display:flex;align-items:center;gap:10px;color:#d8b47d;font:bold 16px Georgia;width:100%}
 #characterSheet .cs-divider:before,#characterSheet .cs-divider:after {content:"";height:1px;background:#777076;box-shadow:0 2px #181922;flex:1}
-#characterSheet .cs-tools{grid-template-columns:repeat(3,1fr);width:min(100%,200px);gap:8px}
 #characterSheet .cs-held{width:70px}
 #characterSheet .cs-bar {height:11px;background:#12121b;border:1px solid #52505b;box-shadow:0 1px #111; margin-top:4px}
 #characterSheet .cs-bar i {display:block;height:100%;box-shadow:inset 0 2px #ffffff42,inset 0 -2px #0004}
@@ -83,12 +91,6 @@ const css = `
 #characterSheet .cs-job span {flex:1}
 #characterSheet small {display:block;color:#c6bfd0;font-size:13px;line-height:1.45}
 #characterSheet .cs-actions{margin-top:auto;display:grid;gap:8px;padding:6px}
-#characterSheet .cs-hours {grid-template-columns:repeat(4,1fr)}
-#characterSheet .cs-hours button {display:block;padding:4px 0;font-size:13px}
-#characterSheet .cs-hours [data-mode=work]{background:#75502b}
-#characterSheet .cs-hours [data-mode=sleep]{background:#414877}
-#characterSheet .cs-hours [data-mode=free]{background:#295c52}
-#characterSheet .cs-hours [aria-current=true]{border-color:#ffd979}
 #characterSheet .cs-ghost {position:fixed;width:52px;transform:translate(-50%,-50%);z-index:8;filter:drop-shadow(2px 5px 2px #0009)}
 #characterSheet .cs-news {padding:6px;text-align:center;color:var(--gold)}
 #characterSheet .cs-news:empty {display:none}
@@ -105,12 +107,12 @@ const css = `
  #characterSheet .cs-pack {grid-template-columns:repeat(5,1fr);max-width:350px;margin:auto;width:100%}
  #characterSheet .cs-center{display:grid;grid-template-columns:1fr 1fr;justify-items:center}
  #characterSheet .cs-portrait{grid-row:2/5;grid-column:1}
- #characterSheet .cs-name,#characterSheet .cs-tools{grid-column:1/-1}
+ #characterSheet .cs-name{grid-column:1/-1}
  #characterSheet .cs-main.cs-other section:last-child{order:-1}
 }
 `;
 
-export function createCharacterSheet(dispatch, icon) {
+export function createCharacterSheet(dispatch) {
   const root = document.createElement("dialog");
   root.id = "characterSheet";
   root.setAttribute("aria-label", "Villager details");
@@ -122,37 +124,40 @@ export function createCharacterSheet(dispatch, icon) {
       <div class="cs-pack">${repeat(20, () => '<button disabled class="cs-slot" aria-label="Empty slot"></button>')}</div>
       <div class="cs-actions">
         <div class="cs-row"><strong class="cs-selection"></strong><button class="cs-eat" hidden>Eat</button><button class="cs-drop">Drop 1</button></div>
-        <small>Click a tool to equip or put away. Drag outside the window to drop one item.</small>
+        <small>Drag to rearrange. The top row is your hotbar. Drag outside the window to drop one item.</small>
       </div>
     </section>
     <section class="cs-center">
       <div class="cs-name"></div><div class="cs-portrait"></div>
       <div class="cs-divider">Equipped</div>
       <button class="cs-slot cs-held"></button><span class="cs-label"></span>
-      <div class="cs-divider">Tools</div>
-      <div class="cs-tools">${tools.map((k) => `<button class="cs-slot" data-do="equip:${k}"></button>`).join("")}</div>
+      <small>Drag a tool here to equip it.</small>
     </section>
     <section>
       <h3 class="cs-heading"></h3>
       <div class="cs-info"></div>
-      <div class="cs-hours" hidden>${repeat(24, (i) => `<button data-hour="${i}"></button>`)}</div>
+
       <h3 class="cs-sub">Skills</h3>
-      <div class="cs-jobs"></div><div class="cs-stock" hidden></div>
+      <div class="cs-jobs"></div>
       <small class="cs-note"></small>
     </section>
-  </div><div role="status" class="cs-news"></div></div>`;
+  </div><div class="cs-anatomy" hidden></div><div class="cs-wide" hidden></div><div role="status" class="cs-news"></div></div>`;
   document.body.append(root);
   const find = (sel) => root.querySelector(sel);
   const all = (sel) => [...root.querySelectorAll(sel)];
   const slots = all(".cs-pack button"),
-    held = find(".cs-held"),
-    quick = all(".cs-tools button");
-  const hours = all("[data-hour]"),
-    tabs = all("[data-tab]");
+    held = find(".cs-held");
+  const tabs = all("[data-tab]"),
+    main = find(".cs-main"),
+    wide = find(".cs-wide"),
+    body = find(".cs-anatomy");
+  const renderFull = createFullTabs(wide, dispatch);
+  let anatomy,
+    people = [];
   const showText = (node, value) => {
     if (node.textContent !== String(value)) node.textContent = value;
   };
-  quick.forEach((el, i) => el.append(lootArt(tools[i])));
+
   let person,
     colony,
     tab = 0,
@@ -166,27 +171,12 @@ export function createCharacterSheet(dispatch, icon) {
   function selectPage(i) {
     tab = i;
     tabs.forEach((b, j) => b.setAttribute("aria-pressed", i === j));
-    find(".cs-main").classList.toggle("cs-other", i !== 0);
+    main.hidden = i !== 0;
+
+    wide.hidden = i < 2;
+    if (i !== 1) anatomy?.hide();
     find(".cs-frame").scrollTop = 0;
-    find(".cs-heading").textContent = [
-      "Condition",
-      "Character",
-      "Schedule",
-      "Work priority",
-      "Shared stockpile",
-    ][i];
-    find(".cs-hours").hidden = i !== 2;
-    find(".cs-sub").hidden = i > 1;
-    find(".cs-info").hidden = i > 1;
-    find(".cs-jobs").hidden = i === 2 || i === 4;
-    find(".cs-stock").hidden = i !== 4;
-    find(".cs-note").textContent = [
-      "",
-      "",
-      "Click an hour to cycle through Any, Work, Sleep and Free. The current hour has a gold border.",
-      "Click a priority to change it. 1 goes first, 4 goes last. Off skips that job.",
-      "Stand by the stockpile to transfer one item at a time. Put away a held tool before storing it.",
-    ][i];
+    find(".cs-heading").textContent = "Condition";
     render();
   }
   tabs.forEach((b, i) => (b.onclick = () => selectPage(i)));
@@ -201,41 +191,16 @@ export function createCharacterSheet(dispatch, icon) {
         (label, i) =>
           `<div><div class="cs-row">${label}<strong></strong></div><div class="cs-bar"><i style="background:${i ? "#72b798" : "#db9245"}"></i></div></div>`,
       )
-      .join("") +
-    '<div class="cs-row cs-detail">Best skill <strong></strong></div><div class="cs-row cs-detail">Daily plan <strong></strong></div>';
-  const details = all(".cs-detail"),
-    stats = all(".cs-info strong"),
+      .join("");
+  const stats = all(".cs-info strong"),
     bars = all(".cs-bar i");
   const rows = Object.keys(jobs).map((job, i) => {
     const row = document.createElement("div");
     row.className = "cs-job";
-    row.innerHTML = `<span>${jobs[job]}<small></small></span><button data-job="${job}"></button>`;
-    row.prepend(lootArt(items[i]));
+    row.innerHTML = `<span>${jobs[job]}<small></small></span>`;
+    row.prepend(lootArt([...tools, "wood"][i]));
     find(".cs-jobs").append(row);
-    const btn = row.querySelector("button");
-    btn.onclick = () =>
-      act("priority", { job, level: (person.sim.priority[job] + 1) % 5 });
-    return { job, btn, skill: row.querySelector("small") };
-  });
-  hours.forEach(
-    (btn, hour) =>
-      (btn.onclick = () => {
-        const mode = modes[(modes.indexOf(btn.dataset.mode) + 1) % 4];
-        act("schedule", { hour, mode });
-      }),
-  );
-  const stores = items.map((key) => {
-    const row = document.createElement("div");
-    row.className = "cs-job";
-    row.innerHTML = "<span></span><button>Take</button><button>Store</button>";
-    row.prepend(lootArt(key));
-    const [take, store] = row.querySelectorAll("button");
-    take.onclick = () => act("take", key);
-    store.onclick = () => act("storeItem", key);
-    take.title = "Take " + key;
-    store.title = "Store " + key;
-    find(".cs-stock").append(row);
-    return { key, label: row.querySelector("span"), take, store };
+    return { job, skill: row.querySelector("small") };
   });
   find(".cs-eat").onclick = () => act("eat", selected.key);
   const drop = (item) => act("drop", item);
@@ -268,30 +233,39 @@ export function createCharacterSheet(dispatch, icon) {
     );
   }
   function render() {
+    tabs[4].hidden = !colony?.enabled;
+    if (tab === 1) {
+      anatomy ??= createAnatomy(body);
+      anatomy.update(person, colony);
+      return;
+    }
+    if (tab > 1) return renderFull(tab, person, colony, people);
+
     const s = person.sim,
       bag = s.inventory;
-    const list = items.filter((k) => bag[k] > 0);
+    const list = inventorySlots(s);
     if (
       !selected ||
       (selected.held ? s.equipment !== selected.key : !bag[selected.key])
     )
       selected = s.equipment
         ? { key: s.equipment, held: true }
-        : list.length
-          ? { key: list[0], held: false }
+        : list.some(Boolean)
+          ? { key: list.find(Boolean), held: false }
           : null;
-    slots.forEach((el, i) => slot(el, list[i], bag[list[i]]));
+    slots.forEach((el, i) => {
+      const key = list[i] || undefined,
+        active = !!key && key === s.equipment;
+      slot(el, key, active ? bag[key] + 1 : bag[key]);
+      el.dataset.index = i;
+      el.classList.toggle("cs-inhand", active);
+      if (active) {
+        el.title = cap(key) + " · Held";
+        el.setAttribute("aria-label", el.title);
+      }
+    });
     slot(held, s.equipment || undefined, 1, true);
     showText(find(".cs-label"), s.equipment ? cap(s.equipment) : "Empty hands");
-    quick.forEach((b, i) => {
-      const k = tools[i],
-        active = k === s.equipment;
-      b.disabled = !active && !bag[k];
-      b.title =
-        (active ? "Put away " : b.disabled ? "Missing " : "Equip ") + cap(k);
-      b.setAttribute("aria-label", b.title);
-      b.setAttribute("aria-pressed", active);
-    });
     showText(find(".cs-name"), s.name);
     const artKey = person.id + "-" + s.equipment;
     if (lastArt !== artKey) {
@@ -307,47 +281,15 @@ export function createCharacterSheet(dispatch, icon) {
     );
     find(".cs-drop").disabled = !selected;
     find(".cs-eat").hidden = !["meat", "grain"].includes(selected?.key);
-    tabs[4].hidden = !colony?.enabled;
-    if (tab === 4)
-      for (const { key, label, take, store } of stores) {
-        const count = colony?.stock?.[key] || 0;
-        showText(label, cap(key) + " × " + count);
-        take.disabled = !count;
-        store.disabled = !bag[key];
-      }
-    const hour = Math.floor((colony?.minutes ?? 0) / 60) % 24;
-    if (tab === 2)
-      hours.forEach((b, i) => {
-        const mode = modes.includes(s.schedule?.[i]) ? s.schedule[i] : "any";
-        if (b.dataset.mode !== mode) {
-          b.dataset.mode = mode;
-          b.innerHTML = String(i).padStart(2, "0") + ":00<br>" + cap(mode);
-        }
-        b.setAttribute("aria-current", i === hour);
-      });
-    details.forEach((el) => (el.hidden = tab !== 1));
+
     showText(stats[0], s.task || "Idle");
     bars.forEach((el, i) => {
       const val = Math.round(i ? s.energy : s.hunger);
       el.style.width = val + "%";
       showText(stats[i + 1], val + "%");
     });
-    showText(
-      stats[3],
-      jobs[
-        rows.reduce((a, b) => (s.skills[a.job] >= s.skills[b.job] ? a : b)).job
-      ],
-    );
-    showText(stats[4], cap(s.schedule?.[hour] || "any"));
-    rows.forEach(({ job, btn, skill }) => {
+    rows.forEach(({ job, skill }) => {
       showText(skill, "Level " + s.skills[job]);
-      showText(
-        btn,
-        (tab === 3 ? "Priority " : "") + (s.priority[job] || "Off"),
-      );
-      btn.title = jobs[job] + " priority · " + (s.priority[job] || "Off");
-      btn.setAttribute("aria-label", btn.title);
-      btn.hidden = tab !== 3;
     });
   }
   function use(item) {
@@ -361,11 +303,6 @@ export function createCharacterSheet(dispatch, icon) {
       act("equip", item.key);
     } else render();
   }
-  quick.forEach(
-    (b, i) =>
-      (b.onclick = () =>
-        use({ key: tools[i], held: person.sim.equipment === tools[i] })),
-  );
   const bagZone = find(".cs-bag"),
     center = find(".cs-center"),
     frame = find(".cs-frame");
@@ -373,7 +310,7 @@ export function createCharacterSheet(dispatch, icon) {
     const el = document.elementFromPoint(e.clientX, e.clientY);
     if (!el) return null;
     if (!frame.contains(el)) return "drop";
-    if (drag.item.held && bagZone.contains(el)) return bagZone;
+    if (bagZone.contains(el)) return bagZone;
     if (!drag.item.held && tools.includes(drag.item.key) && center.contains(el))
       return center;
     return null;
@@ -384,7 +321,10 @@ export function createCharacterSheet(dispatch, icon) {
     for (const zone of [center, bagZone]) zone.classList.remove("cs-target");
   }
   for (const el of [...slots, held]) {
-    const item = () => ({ key: el.dataset.key, held: el === held });
+    const item = () => ({
+      key: el.dataset.key,
+      held: el === held || el.dataset.key === person.sim.equipment,
+    });
     el.onclick = (e) => {
       if (!e.detail && el.dataset.key) use(item());
     };
@@ -417,8 +357,17 @@ export function createCharacterSheet(dispatch, icon) {
       const s = person.sim;
       if (item.held ? s.equipment !== item.key : !s.inventory[item.key])
         return render();
-      if (!ghost || dest === center || dest === bagZone) use(item);
-      else if (dest === "drop") drop(item);
+      if (!ghost || dest === center) use(item);
+      else if (dest === bagZone) {
+        const index = slots.indexOf(
+          document.elementFromPoint(e.clientX, e.clientY)?.closest(".cs-slot"),
+        );
+        if (index >= 0 || el === held) {
+          act("moveSlot", { key: item.key, index, stow: el === held });
+          selected = { key: item.key, held: person.sim.equipment === item.key };
+          render();
+        }
+      } else if (dest === "drop") drop(item);
       else render();
     };
     el.onlostpointercapture = (e) => {
@@ -430,6 +379,7 @@ export function createCharacterSheet(dispatch, icon) {
   }
   function close() {
     cancel();
+    anatomy?.hide();
     root.close();
   }
   return {
@@ -442,7 +392,8 @@ export function createCharacterSheet(dispatch, icon) {
       selectPage(0);
       root.showModal();
     },
-    update(n, c, notice) {
+    update(n, c, notice, roster) {
+      people = roster;
       if (!root.open || !n?.sim || n.id !== person.id) return;
       person = n;
       colony = c;

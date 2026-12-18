@@ -51,10 +51,10 @@ const { chromium } = require("playwright"),
     await click("NPC");
     await p.locator("#creatureList button").first().click();
     await p.keyboard.press("Tab");
-    await p.waitForSelector('#characterSheet [data-do="equip:bow"]');
+    await p.waitForSelector("#characterSheet .cs-held");
     assert.equal(
-      await p.locator('#characterSheet [data-do="equip:bow"]').isDisabled(),
-      true,
+      await p.locator("#characterSheet .cs-pack [data-key=bow]").count(),
+      0,
     );
     const sheet = p.locator("#characterSheet");
     const drag = async (from, to) => {
@@ -69,11 +69,27 @@ const { chromium } = require("playwright"),
       await p.mouse.up();
     };
     await sheet.screenshot({ path: "sheet-test.png" });
-    await drag(".cs-held", ".cs-pack");
+    await drag(".cs-held", ".cs-pack [data-index='3']");
+    assert.equal((await data()).npcs[0].sim.slots[3], "axe");
     assert.equal((await data()).npcs[0].sim.equipment, null);
     await drag(".cs-pack [data-key=axe]", ".cs-held");
     assert.equal((await data()).npcs[0].sim.equipment, "axe");
     await sheet.locator("[data-tab='1']").click();
+    assert.equal(await sheet.locator(".cs-pack").isVisible(), false);
+    await p.waitForTimeout(500);
+    const actor = sheet.locator(".anatomy canvas");
+    const rect = await actor.boundingBox();
+    await p.mouse.move(rect.x + rect.width * 0.5, rect.y + rect.height * 0.25);
+    await p.waitForTimeout(300);
+    await sheet.screenshot({ path: "anatomyPreview.png" });
+    await p.mouse.down();
+    await p.mouse.move(
+      rect.x + rect.width * 0.85,
+      rect.y + rect.height * 0.25,
+      { steps: 4 },
+    );
+    await p.mouse.up();
+    assert.equal(await sheet.locator("[data-part]").count(), 10);
     await sheet.locator("[data-tab='2']").click();
     await sheet.locator("[data-hour='8']").click();
     assert.notEqual((await data()).npcs[0].sim.schedule[8], "any");
@@ -81,6 +97,11 @@ const { chromium } = require("playwright"),
     await sheet.locator("[data-job='farm']").click();
     assert.notEqual((await data()).npcs[0].sim.priority.farm, 3);
     await p.keyboard.press("Tab");
+    await p.locator("#quickbar").waitFor();
+    assert.equal(
+      await p.locator("#quickbar button").nth(3).getAttribute("data-key"),
+      "axe",
+    );
     await click("Control villager");
     await p.waitForTimeout(400);
     console.log(await p.locator("#useLabel").textContent());
@@ -88,10 +109,23 @@ const { chromium } = require("playwright"),
     await p.waitForTimeout(400);
     assert.equal((await data()).drops.length, 0);
     await p.keyboard.press("Tab");
-    await p.locator('#characterSheet [data-do="equip:bow"]').click();
+    await drag(".cs-pack [data-key=bow]", ".cs-held");
     assert.equal((await data()).npcs[0].sim.inventory.axe, 1);
     await p.keyboard.press("Tab");
     await p.waitForTimeout(350);
+    await p.locator("#quickbar [data-key=bow]").waitFor();
+    const roll = async () => {
+      await p.mouse.move(700, 430);
+      await p.keyboard.down("Alt");
+      await p.mouse.wheel(0, 100);
+      await p.keyboard.up("Alt");
+      await p.waitForTimeout(250);
+    };
+    await roll();
+    assert.equal((await data()).npcs[0].sim.equipment, "axe");
+    await roll();
+    assert.equal((await data()).npcs[0].sim.equipment, "bow");
+    assert.equal(await p.locator("#quickbar [aria-pressed=true]").count(), 1);
     console.log("prompt", await p.locator("#useLabel").textContent());
     await p.keyboard.press("e");
     await p.waitForTimeout(750);
@@ -105,6 +139,7 @@ const { chromium } = require("playwright"),
     assert.equal(m.npcs[0].sim.inventory.wood, 4);
     assert.equal(m.p.length, 0);
     assert.equal(m.npcs[0].sim.inventory.bow, 1);
+    await p.locator("#quickbar").screenshot({ path: "quickPreview.png" });
     await p.keyboard.press("Tab");
     await sheet.screenshot({ path: "samplePack.png" });
     await drag(".cs-pack [data-key=bow]", ".cs-portrait");

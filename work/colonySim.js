@@ -1,3 +1,4 @@
+import { bodyHealth, recover } from "./health.js";
 const names = [
   "Rowan",
   "Mira",
@@ -63,8 +64,10 @@ export function dropItem(m, n, ctx, { key, held }, id, clear) {
   }
   if (!spot) return false;
   (m.drops ??= []).push(spot);
-  if (held) s.equipment = null;
-  else s.inventory[key]--;
+  if (held) {
+    s.equipment = null;
+    s.quickIndex = -1;
+  } else s.inventory[key]--;
   return true;
 }
 
@@ -86,6 +89,7 @@ export function equip(s, key) {
   if (key !== old && !(s.inventory[key] > 0)) return false;
   if (old && !moveItem(null, s.inventory, old)) return false;
   s.equipment = key === old ? null : key;
+  s.quickIndex = -1;
   if (s.equipment) s.inventory[key]--;
   return true;
 }
@@ -143,6 +147,7 @@ export function initPerson(m, n) {
     };
   }
   const s = n.sim;
+  if (!s.health) bodyHealth(s);
   if (!Array.isArray(s.schedule) || s.schedule.length !== 24)
     s.schedule = Array(24).fill("any");
   migrate((s.inventory ??= supplies()));
@@ -298,6 +303,7 @@ function finish(m, s, t, ctx) {
       break;
     }
     case "rest":
+      recover(s);
       s.energy = 100;
       break;
   }

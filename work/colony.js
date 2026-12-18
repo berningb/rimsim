@@ -1,3 +1,5 @@
+import { slots, moveSlot, createQuickbar } from "./quickbar.js";
+import { land, bodyHealth } from "./health.js";
 import { createCharacterSheet } from "./characterSheet.js";
 import { createColonyUI } from "./colonyUI.js";
 import { createFields } from "./fields.js";
@@ -138,11 +140,62 @@ export function colonyManager(api) {
     syncFields(m, list);
   }
   let sheetOwner;
-  const sheet = createCharacterSheet(dispatch, icon);
+  const sheet = createCharacterSheet(dispatch);
+  const bar = createQuickbar((index) => chooseSlot(index));
+  document
+    .getElementById("characterSheet")
+    .addEventListener("close", updateBar);
+  function selectedPerson() {
+    const { m, pilot } = view();
+    const id = pilot?.id ?? api.selected();
+    if (!id) return;
+    const n = m.npcs?.find((v) => v.id === id);
+    if (n) initPerson(m, n);
+    return n;
+  }
+  function updateBar() {
+    const n = selectedPerson();
+    if (n) slots(n.sim);
+    bar(sheet.isOpen() ? null : n);
+  }
+  function chooseSlot(index, cycle = false) {
+    const n = selectedPerson();
+    if (!n) return false;
+    const s = n.sim,
+      key = slots(s)[index];
+    if (!key) return true;
+    if (["axe", "bow", "hoe"].includes(key)) {
+      if (!cycle || s.equipment !== key) equip(s, key);
+    } else {
+      if (s.equipment) equip(s, s.equipment);
+      if (!cycle && s.quickIndex === index && ["meat", "grain"].includes(key)) {
+        dispatch("eat", key, n.id);
+        return true;
+      }
+      s.quickIndex = index;
+    }
+    refresh();
+    persist();
+    return true;
+  }
+  function cycleSlot(delta) {
+    const n = selectedPerson();
+    if (!n || sheet.isOpen() || !delta) return false;
+    const s = n.sim,
+      row = slots(s).slice(0, 5);
+    let i = s.equipment ? row.indexOf(s.equipment) : s.quickIndex;
+    if (!(i >= 0 && i < 5)) i = delta > 0 ? -1 : 0;
+    for (let k = 0; k < 5; k++) {
+      i = (i + Math.sign(delta) + 5) % 5;
+      if (row[i]) return chooseSlot(i, true);
+    }
+    return true;
+  }
   function refresh() {
     const { m, pilot } = view();
     const n = pilot && m.npcs?.find((n) => n.id === pilot.id);
     if (n) initPerson(m, n);
+    updateBar();
     if (sheet.isOpen()) {
       if (!m.npcs?.includes(sheetOwner)) sheet.close();
       else
@@ -150,6 +203,7 @@ export function colonyManager(api) {
           sheetOwner,
           m.colony,
           performance.now() < until ? notice : "",
+          m.npcs,
         );
     }
     ui(m, {
@@ -226,7 +280,7 @@ export function colonyManager(api) {
     const { m } = view();
     const n = m.npcs?.find((n) => n.id === id);
     if (!n) return false;
-    initPerson(m, n);
+    for (const member of m.npcs) bodyHealth(initPerson(m, member));
     api.beforeSheet();
     sheetOwner = n;
     until = 0;
@@ -241,7 +295,9 @@ export function colonyManager(api) {
     if (action === "pack") return inventory(id);
     if (
       !c?.enabled &&
-      !["equip", "eat", "schedule", "priority", "drop"].includes(action)
+      !["equip", "eat", "schedule", "priority", "drop", "moveSlot"].includes(
+        action,
+      )
     )
       return;
     const n = m.npcs.find((v) => v.id === id),
@@ -276,6 +332,10 @@ export function colonyManager(api) {
       save(before, false);
     }
     if (sheet.isOpen()) until = 0;
+    if (action === "moveSlot" && s) {
+      if (value.stow && s.equipment === value.key) equip(s, value.key);
+      if (value.index >= 0) moveSlot(s, value.key, value.index);
+    }
     if (action === "drop" && s) {
       context();
       if (dropItem(m, n, ctx, value, uid(), api.clearDrop)) {
@@ -453,10 +513,8 @@ export function colonyManager(api) {
           (m.colony?.enabled ? m.npcs[0]?.id : null),
       );
     }
-    if (pilot && /^Digit[123]$/.test(e.code)) {
-      dispatch("equip", ["axe", "hoe", "bow"][+e.key - 1], pilot.id);
-      return true;
-    }
+    if (/^Digit[1-5]$/.test(e.code) && !e.shiftKey)
+      return chooseSlot(Number(e.code.slice(-1)) - 1);
     return false;
   }
   function manual(execute = false) {
@@ -569,6 +627,15 @@ export function colonyManager(api) {
   });
   return {
     inventory,
+    updateBar,
+    cycleSlot,
+    landing(impact) {
+      const n = selectedPerson();
+      if (n && land(n.sim, impact)) {
+        persist();
+        refresh();
+      }
+    },
     get sheetOpen() {
       return sheet.isOpen();
     },

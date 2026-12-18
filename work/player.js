@@ -1,3 +1,4 @@
+import { mobility } from "./health.js";
 import { elevation } from "./terrainEdit.js";
 import { toLocal } from "./diagonal.js";
 import { parts } from "./shape.js";
@@ -116,6 +117,8 @@ export function startPlayer(a, env) {
         ...guided,
       };
     }
+    let impact = 0;
+    const stride = mobility(a.home?.sim?.health);
     const x0 = a.x,
       z0 = a.z;
     // Fixed maximum substep prevents tunnelling on slow frames.
@@ -142,8 +145,8 @@ export function startPlayer(a, env) {
       }
       jumpTime = Math.max(0, jumpTime - h);
       const k = 1 - Math.exp(-h * (air ? 10 : 22));
-      vx += (tx * speed - vx) * k;
-      vz += (tz * speed - vz) * k;
+      vx += (tx * speed * stride - vx) * k;
+      vz += (tz * speed * stride - vz) * k;
       if (abs(vx) > 0.001 && allowed(a.x + vx * h, a.z, others)) a.x += vx * h;
       else vx = 0;
       if (abs(vz) > 0.001 && allowed(a.x, a.z + vz * h, others)) a.z += vz * h;
@@ -162,6 +165,7 @@ export function startPlayer(a, env) {
         y += vy * h;
       }
       if (!air || y <= ground.base) {
+        if (air && !ground.water) impact = Math.max(impact, -vy);
         vy = 0;
         y = ground.base;
         air = false;
@@ -185,6 +189,7 @@ export function startPlayer(a, env) {
       x: a.x,
       z: a.z,
       base: a.base,
+      impact,
       height: y - a.base,
       speed,
       vy,

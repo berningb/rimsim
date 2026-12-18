@@ -265,40 +265,31 @@ export function createColonyUI(mount, dispatch, icon) {
       note("Move near the stockpile to transfer one item at a time.")
     );
   }
-  function tools(sim, compact = false) {
+  function tools(sim) {
     return (
       '<div class="grid">' +
       Object.entries(equipment)
-        .map(([key, img], i) => {
+        .map(([key, img]) => {
           const held = sim.equipment === key;
           const count = sim.inventory[key] ?? 0;
           const hint = held ? "Unequip " : count ? "Equip " : "Missing ";
           return button(
             "equip:" + key,
-            compact
-              ? i + 1 + " " + icon(img)
-              : `<b>${icon(img)}${esc(count + (held ? 1 : 0))}</b>${itemName(key)}${held ? " · Held" : ""}`,
+            `<b>${icon(img)}${esc(count + (held ? 1 : 0))}</b>${itemName(key)}${held ? " · Held" : ""}`,
             pressed(held) +
               " " +
               title(hint + key + " · " + count + " in pack") +
               (held || count ? "" : " disabled"),
-            compact ? "tile" : "slot tile",
+            "slot tile",
           );
         })
         .join("") +
-      (compact
-        ? button(
-            "pack",
-            icon(Backpack) + " Tab",
-            title("Inventory (Tab or I)"),
-            "tile",
-          )
-        : Object.entries(resources)
-            .map(
-              ([key, img]) =>
-                `<div class="slot tile"><b>${icon(img)}${esc(sim.inventory[key] ?? 0)}</b>${itemName(key)}</div>`,
-            )
-            .join("")) +
+      Object.entries(resources)
+        .map(
+          ([key, img]) =>
+            `<div class="slot tile"><b>${icon(img)}${esc(sim.inventory[key] ?? 0)}</b>${itemName(key)}</div>`,
+        )
+        .join("") +
       "</div>"
     );
   }
@@ -424,7 +415,17 @@ export function createColonyUI(mount, dispatch, icon) {
     const news = `<div class="news" role="status">${esc(notice || "")}</div>`;
     if (pilot != null) {
       const sim = current().sim;
-      return '<div class="compact">' + needs(sim) + tools(sim, true) + "</div>";
+      return (
+        '<div class="compact">' +
+        needs(sim) +
+        button(
+          "pack",
+          icon(Backpack) + " Pack · Tab",
+          title("Open inventory"),
+          "tile stretch",
+        ) +
+        "</div>"
+      );
     }
     if (!active())
       return (
